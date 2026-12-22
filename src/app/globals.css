@@ -1,0 +1,193 @@
+@import "tailwindcss";
+
+/* The screening room: dark, warm and quiet, so the work is the brightest thing here. */
+@theme {
+  --color-room: #0b1210;
+  --color-seat: #121c18;
+  --color-panel: #1a2722;
+  --color-seam: #2c3c35;
+  --color-edge: #6b7d72;
+  --color-screen: #f2ebdd;
+  --color-dim: #a9b4a8;
+  --color-tungsten: #ff9a3d;
+  --color-tungsten-hot: #ffb268;
+  --color-ember: #1b0e02;
+  --color-alert: #ff9c8a;
+
+  --font-display: var(--font-archivo), sans-serif;
+  --font-sans: var(--font-hanken), sans-serif;
+}
+
+@layer base {
+  html {
+    background: var(--color-room);
+    color: var(--color-screen);
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    min-height: 100dvh;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-tungsten);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: var(--color-tungsten);
+    color: var(--color-ember);
+  }
+
+  /* Browsers paint autofilled fields pale blue; keep ours dark. */
+  input:-webkit-autofill {
+    -webkit-text-fill-color: var(--color-screen);
+    box-shadow: 0 0 0 100px var(--color-seat) inset;
+    caret-color: var(--color-screen);
+  }
+}
+
+@layer components {
+  .title-wide {
+    font-family: var(--font-display);
+    font-stretch: 125%;
+    font-weight: 640;
+    letter-spacing: -0.035em;
+    line-height: 0.98;
+    text-wrap: balance;
+  }
+
+  .button-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 24px;
+    border-radius: 9px;
+    background: var(--color-tungsten);
+    color: var(--color-ember);
+    font-weight: 600;
+    transition: background-color 150ms;
+  }
+  .button-primary:hover {
+    background: var(--color-tungsten-hot);
+  }
+  .button-primary:disabled {
+    cursor: wait;
+    opacity: 0.7;
+  }
+
+  .button-quiet {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 9px;
+    font-weight: 500;
+    transition: background-color 150ms;
+  }
+  .button-quiet:hover {
+    background: var(--color-panel);
+  }
+
+  .text-link {
+    color: var(--color-screen);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: var(--color-edge);
+    text-underline-offset: 4px;
+  }
+  .text-link:hover {
+    text-decoration-color: var(--color-tungsten);
+  }
+
+  /* ---- Film strip ---- */
+  .film {
+    position: relative;
+    display: flex;
+    background: #050908;
+  }
+  .film::before,
+  .film::after {
+    content: "";
+    position: absolute;
+    background-color: #2b3a34;
+  }
+  .film svg {
+    display: block;
+    flex: none;
+    border-radius: 5px;
+  }
+
+  .film-x {
+    gap: 10px;
+    padding: 30px 5px;
+  }
+  .film-x::before,
+  .film-x::after {
+    left: 0;
+    right: 0;
+    height: 13px;
+    mask: linear-gradient(90deg, #000 9px, transparent 9px) 6px 0 / 25px 100%;
+  }
+  .film-x::before {
+    top: 8px;
+  }
+  .film-x::after {
+    bottom: 8px;
+  }
+
+  .film-y {
+    flex-direction: column;
+    gap: 10px;
+    padding: 5px 30px;
+  }
+  .film-y::before,
+  .film-y::after {
+    top: 0;
+    bottom: 0;
+    width: 13px;
+    mask: linear-gradient(#000 9px, transparent 9px) 0 6px / 100% 25px;
+  }
+  .film-y::before {
+    left: 8px;
+  }
+  .film-y::after {
+    right: 8px;
+  }
+
+  .film-running {
+    width: max-content;
+  }
+  .film-x.film-running {
+    animation: run-x 90s linear infinite;
+  }
+  .film-y.film-running {
+    animation: run-y 80s linear infinite;
+  }
+}
+
+/* A running strip holds its frames twice, so moving by half loops without a jump. */
+@keyframes run-x {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes run-y {
+  to {
+    transform: translateY(-50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .film-x.film-running,
+  .film-y.film-running {
+    animation: none;
+  }
+}

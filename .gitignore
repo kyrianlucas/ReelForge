@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+
+# Secrets: never commit these. .env.example holds names only.
+.env
+.env.*
+!.env.example
+
+.vercel
+.DS_Store
+*.log
