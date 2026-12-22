@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pool } from "./helpers";
 
 // Uses the real local Auth server and its test inbox (Mailpit).
@@ -31,6 +31,16 @@ async function linkFromEmail(): Promise<URL> {
   }
   throw new Error("The verification email never arrived.");
 }
+
+// Auth may still be starting if the database was only just switched on.
+beforeAll(async () => {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const health = await fetch(`${api}/auth/v1/health`, { headers: { apikey: key } }).catch(() => null);
+    if (health?.ok) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("The Auth server is not answering. Is the database running? Try: npm run db:start");
+});
 
 afterAll(async () => {
   await pool.query("delete from auth.users where email = $1", [email]);

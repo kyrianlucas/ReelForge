@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:db": "vitest run --project db",
-    "db:start": "supabase start",
+    "db:start": "supabase start && docker restart supabase_auth_reelforge",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset"
   },
