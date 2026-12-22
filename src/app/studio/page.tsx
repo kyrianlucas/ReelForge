@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { logOut } from "@/actions/auth";
 import { updateDisplayName } from "@/actions/profile";
 import { Form } from "@/components/form";
-import { Wordmark } from "@/components/wordmark";
+import { StudioHeader } from "@/components/studio-header";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
@@ -20,12 +19,7 @@ export default async function StudioPage() {
 
   return (
     <>
-      <header className="flex items-center justify-between gap-4 border-b border-seam px-5 py-3 sm:px-10">
-        <Wordmark href="/studio" />
-        <form action={logOut}>
-          <button className="button-quiet">Log out</button>
-        </form>
-      </header>
+      <StudioHeader />
 
       <main className="mx-auto max-w-[1240px] px-5 py-12 sm:px-10 sm:py-16">
         <h1 className="title-wide text-[clamp(2.2rem,5vw,4rem)] break-words">

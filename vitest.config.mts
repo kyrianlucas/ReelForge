@@ -9,7 +9,14 @@ export default defineConfig({
       { resolve: { alias }, test: { name: "unit", include: ["tests/unit/**/*.test.ts"] } },
       {
         resolve: { alias },
-        test: { name: "db", include: ["tests/db/**/*.test.ts"], testTimeout: 20_000, hookTimeout: 20_000 },
+        test: {
+          name: "db",
+          include: ["tests/db/**/*.test.ts"],
+          testTimeout: 20_000,
+          hookTimeout: 20_000,
+          // These files share one database, so they take turns.
+          fileParallelism: false,
+        },
       },
     ],
   },

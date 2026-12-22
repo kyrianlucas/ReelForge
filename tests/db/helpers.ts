@@ -8,7 +8,10 @@ if (!["127.0.0.1", "localhost"].includes(new URL(url).hostname)) {
   throw new Error("Database tests only run against a local database.");
 }
 
-export const pool = new Pool({ connectionString: url, max: 5 });
+/** Enough connections for the race tests to really run side by side. */
+export const pool = new Pool({ connectionString: url, max: 25 });
+
+export type Db = Pick<PoolClient, "query">;
 
 /** Runs a test inside a transaction that is always undone, so nothing is left behind. */
 export async function inRollback(run: (db: PoolClient) => Promise<void>) {
@@ -22,7 +25,7 @@ export async function inRollback(run: (db: PoolClient) => Promise<void>) {
   }
 }
 
-export async function createUser(db: PoolClient): Promise<string> {
+export async function createUser(db: Db): Promise<string> {
   const id = randomUUID();
   await db.query("insert into auth.users (id, email) values ($1, $2)", [id, `${id}@example.test`]);
   return id;
@@ -34,4 +37,43 @@ export async function actAs(db: PoolClient, userId: string) {
     JSON.stringify({ sub: userId, role: "authenticated" }),
   ]);
   await db.query("set local role authenticated");
+}
+
+/** Calls one of our SQL functions and returns its answer. */
+export async function call(db: Db, name: string, ...args: unknown[]): Promise<string> {
+  const placeholders = args.map((_, i) => `$${i + 1}`).join(", ");
+  const { rows } = await db.query(`select public.${name}(${placeholders}) as answer`, args);
+  return rows[0].answer;
+}
+
+/** A user's balance, and the part of their credits set aside for running jobs. */
+export async function credits(db: Db, userId: string): Promise<{ balance: number; held: number }> {
+  const { rows } = await db.query(
+    `select coalesce(sum(amount), 0)::int as balance,
+            coalesce(-sum(amount) filter (where kind in ('reserve', 'release')), 0)::int as held
+     from public.credit_ledger where user_id = $1`,
+    [userId],
+  );
+  return rows[0];
+}
+
+/**
+ * Race tests need rows that are really saved, and the ledger refuses deletes.
+ * Only the database owner can pause that protection, and only this test does.
+ */
+export async function deleteTestUsers(userIds: string[]) {
+  const db = await pool.connect();
+  try {
+    await db.query("begin");
+    await db.query("alter table public.credit_ledger disable trigger credit_ledger_no_change");
+    await db.query("delete from public.credit_ledger where user_id = any($1)", [userIds]);
+    await db.query("alter table public.credit_ledger enable trigger credit_ledger_no_change");
+    await db.query("delete from auth.users where id = any($1)", [userIds]);
+    await db.query("commit");
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  } finally {
+    db.release();
+  }
 }

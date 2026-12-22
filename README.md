@@ -2,7 +2,7 @@
 
 An AI image and video studio. ReelForge doesn't train models; it runs existing ones through fal.ai, and it is built so that money can't leak: every credit is accounted for before anything is generated.
 
-**Status: Phase 1 of 9, Foundation.** Accounts, email verification and database security work. Credits, payments and generation come next.
+**Status: Phase 2 of 9, Credit bank.** Accounts and the credit ledger work. Payments and generation come next.
 
 ## Run it on your computer
 
@@ -28,10 +28,28 @@ Stop the database with `npm run db:stop`. Your local data is kept.
 |---|---|
 | `npm run lint` | Common mistakes |
 | `npm run typecheck` | TypeScript types |
-| `npm run test:unit` | Form rules and settings |
-| `npm run test:db` | Database security and email verification (needs the database running) |
+| `npm run test:unit` | Form rules, settings and the credit history |
+| `npm run test:db` | Credits, race conditions, database security and email verification (needs the database running) |
 
 GitHub runs all of these on every push.
+
+## How credits stay safe
+
+There is no stored balance. Every credit movement is a row in `credit_ledger`, and a balance is the sum of those rows.
+
+| Event | Rows written | Balance |
+|---|---|---|
+| Buy 100 | purchase +100 | 100 |
+| Start a 30-credit generation | reserve -30 | 70 |
+| It succeeds | release +30, charge -30 | 70 |
+| or it fails | release +30 | 100 |
+
+- **Append-only:** the database refuses to change or delete ledger rows.
+- **No double spending:** each function locks the user's account first, so two requests for one user take turns.
+- **No double counting:** each event has a unique key, so a repeated webhook does nothing.
+- **Server only:** users can read their own rows, but only the server can move credits.
+
+After pulling new code, run `npx supabase migration up` to update your local database.
 
 ## Where things are
 
