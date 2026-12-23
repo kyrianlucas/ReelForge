@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "fake-fal",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "fal:fake"],
+      "port": 54400
     }
   ]
 }

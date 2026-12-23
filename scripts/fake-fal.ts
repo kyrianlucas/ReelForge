@@ -1,0 +1,163 @@
+/**
+ * A pretend fal.ai that runs on this computer, costs nothing and fails on command.
+ * It speaks the same language as the real queue: same addresses, statuses and
+ * signed webhooks. Put one of these words in a prompt to choose what happens:
+ *
+ *   [fail]    the job fails
+ *   [refuse]  the job is refused straight away
+ *   [lost]    the job is accepted, but the answer never reaches us
+ *   [busy]    the server errors and no job is created
+ *   [silent]  the job finishes, but no webhook is sent
+ *   [stuck]   the job never finishes
+ *   [twice]   the webhook is sent twice
+ *   [empty]   the webhook arrives without the result in it
+ */
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
+type Job = { id: string; prompt: string; webhook: string; done: boolean; error?: string; output: object };
+type Options = {
+  port?: number;
+  delayMs?: number;
+  /** Tests replace this to call the webhook code directly. */
+  deliver?: (url: string, init: RequestInit) => Promise<unknown>;
+};
+
+export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: Options = {}) {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const jobs = new Map<string, Job>();
+  const cancelled: string[] = [];
+  let submissions = 0;
+
+  /** Signs a message exactly like fal does. */
+  function signedRequest(body: string, requestId: string, timestamp = Math.floor(Date.now() / 1000)): RequestInit {
+    const userId = "fake-user";
+    const hash = createHash("sha256").update(body).digest("hex");
+    const signature = sign(null, Buffer.from([requestId, userId, timestamp, hash].join("\n")), privateKey);
+    return {
+      method: "POST",
+      body,
+      headers: {
+        "content-type": "application/json",
+        "x-fal-webhook-request-id": requestId,
+        "x-fal-webhook-user-id": userId,
+        "x-fal-webhook-timestamp": String(timestamp),
+        "x-fal-webhook-signature": signature.toString("hex"),
+      },
+    };
+  }
+
+  async function finish(job: Job) {
+    if (job.prompt.includes("[stuck]") || cancelled.includes(job.id)) return;
+    job.done = true;
+    if (job.prompt.includes("[fail]")) job.error = "The pretend model failed, as requested";
+    if (job.prompt.includes("[silent]")) return;
+    const body = JSON.stringify({
+      request_id: job.id,
+      gateway_request_id: job.id,
+      status: job.error ? "ERROR" : "OK",
+      ...(job.error ? { error: job.error } : {}),
+      payload: job.error || job.prompt.includes("[empty]") ? null : job.output,
+    });
+    for (let i = 0; i < (job.prompt.includes("[twice]") ? 2 : 1); i++) {
+      await deliver(job.webhook, signedRequest(body, job.id)).catch((error) => console.error("Webhook failed:", error));
+    }
+  }
+
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url!, `http://${request.headers.host}`);
+    const send = (status: number, data: object) => {
+      response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data));
+    };
+
+    if (url.pathname === "/.well-known/jwks.json") return send(200, { keys: [publicKey.export({ format: "jwk" })] });
+    if (url.pathname.startsWith("/files/")) return sendFile(url, response);
+    if (!request.headers.authorization?.startsWith("Key ")) return send(401, { detail: "No key" });
+
+    const existing = url.pathname.match(/\/requests\/([\w-]+)(?:\/(status|cancel))?$/);
+    if (existing) {
+      const job = jobs.get(existing[1]!);
+      if (!job) return send(404, { status: "NOT_FOUND" });
+      if (existing[2] === "cancel") {
+        if (job.done) return send(400, { status: "ALREADY_COMPLETED" });
+        cancelled.push(job.id);
+        return send(202, { status: "CANCELLATION_REQUESTED" });
+      }
+      if (existing[2] === "status") {
+        return send(200, { status: job.done ? "COMPLETED" : "IN_PROGRESS", request_id: job.id, error: job.error });
+      }
+      return job.error ? send(422, { detail: job.error }) : send(200, job.output);
+    }
+
+    // A new job.
+    submissions++;
+    const { prompt, image_size: size, aspect_ratio: ratio } = JSON.parse(await readBody(request));
+    if (prompt.includes("[refuse]")) return send(422, { detail: "Refused, as requested" });
+    if (prompt.includes("[busy]")) return send(503, { detail: "Busy, as requested" });
+
+    const id = randomUUID();
+    const files = `http://localhost:${(server.address() as AddressInfo).port}/files`;
+    const output = url.pathname.includes("video")
+      ? { video: { url: `${files}/sample.webm?ratio=${ratio}` } }
+      : { images: [{ url: `${files}/${id}.svg?w=${size?.width ?? 1280}&h=${size?.height ?? 720}` }] };
+    const job: Job = { id, prompt, webhook: url.searchParams.get("fal_webhook")!, done: false, output };
+    jobs.set(id, job);
+    setTimeout(() => void finish(job), delayMs);
+    if (prompt.includes("[lost]")) return request.socket.destroy();
+    send(200, { request_id: id, gateway_request_id: id });
+  });
+
+  await new Promise<void>((resolve) => server.listen(port, resolve));
+  return {
+    url: `http://localhost:${(server.address() as AddressInfo).port}`,
+    jobs,
+    cancelled,
+    signedRequest,
+    submissions: () => submissions,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+async function readBody(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString();
+}
+
+const skies = [
+  ["#1c3a3c", "#ffb061", "#7d3d22"],
+  ["#07141c", "#4d8f96", "#050d11"],
+  ["#7f9d90", "#ece3c8", "#27433a"],
+  ["#0c1520", "#d3703f", "#0b1119"],
+];
+
+/** A drawn landscape, different for every job, standing in for an AI result. */
+function sendFile(url: URL, response: ServerResponse) {
+  if (url.pathname.endsWith(".webm")) {
+    const file = readFileSync(new URL("./sample.webm", import.meta.url));
+    response.writeHead(200, { "content-type": "video/webm", "content-length": file.length }).end(file);
+    return;
+  }
+  const [w, h] = [Number(url.searchParams.get("w")) || 1280, Number(url.searchParams.get("h")) || 720];
+  const seed = createHash("sha256").update(url.pathname).digest();
+  const [top, glow, land] = skies[seed[0]! % skies.length]!;
+  const ridge = (level: number, offset: number) =>
+    `M0 ${h}V${h * level}` +
+    Array.from({ length: 9 }, (_, i) => `L${(w * i) / 8} ${h * (level + (seed[i + offset]! / 255 - 0.5) * 0.16)}`).join("") +
+    `V${h}Z`;
+  response.writeHead(200, { "content-type": "image/svg+xml" }).end(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+      <defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${top}"/><stop offset=".8" stop-color="${glow}"/></linearGradient></defs>
+      <rect width="${w}" height="${h}" fill="url(#s)"/>
+      <circle cx="${w * (0.2 + (seed[1]! / 255) * 0.6)}" cy="${h * 0.42}" r="${Math.min(w, h) * 0.11}" fill="#fff3d1"/>
+      <path d="${ridge(0.62, 2)}" fill="${land}" opacity=".55"/><path d="${ridge(0.78, 12)}" fill="${land}"/>
+    </svg>`,
+  );
+}
+
+if (import.meta.main) {
+  const fake = await startFakeFal({ port: 54400, delayMs: 4000 });
+  console.log(`Pretend fal.ai is ready at ${fake.url}. Nothing here costs money.`);
+}

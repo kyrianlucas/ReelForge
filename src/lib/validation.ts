@@ -21,6 +21,15 @@ export const confirmSchema = z.object({
   type: z.enum(["email", "recovery"]),
 });
 
+export const generationSchema = z.object({
+  requestId: z.uuid(),
+  prompt: z.string().trim().min(1, "Describe the shot first.").max(2000, "Use 2,000 characters or fewer."),
+  modelId: z.string().max(100),
+  aspectRatio: z.string().max(10),
+  seconds: z.coerce.number().int().positive().nullable().default(null),
+  expectedCredits: z.coerce.number().int().positive(),
+});
+
 export type FormState = {
   error?: string;
   notice?: string;

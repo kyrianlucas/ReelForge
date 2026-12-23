@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import { updateDisplayName } from "@/actions/profile";
+import { Composer } from "@/components/composer";
 import { Form } from "@/components/form";
 import { StudioHeader } from "@/components/studio-header";
+import { Takes } from "@/components/takes";
 import { requireUser } from "@/lib/auth";
+import { getMyCredits } from "@/lib/credits";
+import { getMyTakes, getStudioModels } from "@/lib/studio";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Studio" };
@@ -10,11 +14,12 @@ export const metadata: Metadata = { title: "Studio" };
 export default async function StudioPage() {
   const user = await requireUser();
   const supabase = await createClient();
-  const { data: profile, error } = await supabase
-    .from("profiles")
-    .select("display_name")
-    .eq("id", user.id)
-    .single();
+  const [{ data: profile, error }, models, takes, { balance }] = await Promise.all([
+    supabase.from("profiles").select("display_name").eq("id", user.id).single(),
+    getStudioModels(),
+    getMyTakes(),
+    getMyCredits(),
+  ]);
   if (error) throw new Error(`Could not load the profile: ${error.message}`);
 
   return (
@@ -26,16 +31,8 @@ export default async function StudioPage() {
           {profile.display_name ? `Ready when you are, ${profile.display_name}` : "Your studio is ready"}
         </h1>
 
-        <section aria-label="Your reel" className="film film-x mt-10 overflow-hidden rounded-[10px]">
-          <div className="grid min-h-[300px] flex-1 place-items-center rounded-[5px] bg-seat px-6 py-14 text-center sm:min-h-[380px]">
-            <div>
-              <p className="text-[1.35rem] font-semibold text-balance">Your first take will appear here</p>
-              <p className="mx-auto mt-2 max-w-[44ch] leading-relaxed text-balance text-dim">
-                Creation tools are still being built. Your account is set up and waiting for them.
-              </p>
-            </div>
-          </div>
-        </section>
+        <Composer models={models} balance={balance} />
+        <Takes takes={takes} models={models} />
 
         <section className="mt-14 grid gap-8 border-t border-seam pt-10 md:grid-cols-[1fr_minmax(0,440px)]">
           <div className="min-w-0">

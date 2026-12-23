@@ -96,6 +96,30 @@
     background: var(--color-panel);
   }
 
+  /* A radio button that looks like a segment. The real input stays for keyboards. */
+  .choice {
+    cursor: pointer;
+    transition: background-color 150ms;
+  }
+  .choice:hover {
+    background: var(--color-panel);
+  }
+  .choice:has(:checked) {
+    background: var(--color-screen);
+    color: var(--color-ember);
+    --color-dim: #4d5a50;
+  }
+  .choice:has(:focus-visible) {
+    outline: 2px solid var(--color-tungsten);
+    outline-offset: -4px;
+  }
+
+  /* Light passing over a frame while a take is being made. */
+  .developing {
+    background: linear-gradient(100deg, transparent 30%, rgb(255 154 61 / 0.14) 50%, transparent 70%) 0 0 / 250% 100%;
+    animation: develop 2.8s linear infinite;
+  }
+
   .text-link {
     color: var(--color-screen);
     font-weight: 500;
@@ -185,7 +209,17 @@
   }
 }
 
+@keyframes develop {
+  from {
+    background-position: 130% 0;
+  }
+  to {
+    background-position: -40% 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .developing,
   .film-x.film-running,
   .film-y.film-running {
     animation: none;
