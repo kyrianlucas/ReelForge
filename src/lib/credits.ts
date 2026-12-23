@@ -26,4 +26,12 @@ export async function getMyCreditHistory(): Promise<HistoryLine[]> {
   return toHistory(data);
 }
 
+/** One of the signed-in user's payments, or null if it isn't theirs. */
+export async function getMyPayment(id: string): Promise<{ status: "pending" | "paid"; credits: number } | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("payments").select("status, credits").eq("id", id).maybeSingle();
+  if (error) throw new Error(`Could not load the payment: ${error.message}`);
+  return data;
+}
+
 export const formatCredits = (amount: number) => amount.toLocaleString("en-CA");

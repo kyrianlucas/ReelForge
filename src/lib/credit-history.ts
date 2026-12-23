@@ -17,7 +17,7 @@ export type HistoryLine = {
 const simpleLabels: Partial<Record<LedgerRow["kind"], string>> = {
   purchase: "Credits bought",
   bonus: "Free credits",
-  reversal: "Purchase reversed",
+  reversal: "Payment returned, credits removed",
   adjustment: "Balance correction",
 };
 

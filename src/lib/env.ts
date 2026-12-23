@@ -1,10 +1,8 @@
 import "server-only";
-import { parseEnv, type Env } from "./env-schema";
+import { parseAdminEnv, parseCheckoutEnv, parseEnv, parseWebhookEnv } from "./env-schema";
 
-let cached: Env | undefined;
-
-/** Settings from .env, checked once on first use. Server only. */
-export function env(): Env {
-  cached ??= parseEnv(process.env);
-  return cached;
-}
+// Settings from .env. Server only: importing this file in browser code fails the build.
+export const env = () => parseEnv(process.env);
+export const adminEnv = () => parseAdminEnv(process.env);
+export const checkoutEnv = () => parseCheckoutEnv(process.env);
+export const webhookEnv = () => parseWebhookEnv(process.env);

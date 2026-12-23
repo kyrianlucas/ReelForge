@@ -39,5 +39,8 @@ jobs:
       - run: npm run db:start
       - name: Run database tests
         run: |
-          export SUPABASE_PUBLISHABLE_KEY="$(npx supabase status -o json | jq -r .PUBLISHABLE_KEY)"
+          npx supabase status -o json > "$RUNNER_TEMP/status.json"
+          export SUPABASE_URL="$(jq -r .API_URL "$RUNNER_TEMP/status.json")"
+          export SUPABASE_PUBLISHABLE_KEY="$(jq -r .PUBLISHABLE_KEY "$RUNNER_TEMP/status.json")"
+          export SUPABASE_SECRET_KEY="$(jq -r .SECRET_KEY "$RUNNER_TEMP/status.json")"
           npm run test:db

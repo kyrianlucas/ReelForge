@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const schema = z.object({
+const appSchema = z.object({
   SUPABASE_URL: z.url(),
   SUPABASE_PUBLISHABLE_KEY: z
     .string()
@@ -9,13 +9,40 @@ const schema = z.object({
     .refine((key) => !key.startsWith("sb_secret_"), "must be the publishable key, not the secret key"),
 });
 
-export type Env = z.infer<typeof schema>;
+const adminSchema = z.object({
+  SUPABASE_SECRET_KEY: z
+    .string("is missing")
+    .min(1, "is missing")
+    .refine((key) => !key.startsWith("sb_publishable_"), "must be the secret key, not the publishable key"),
+});
 
-export function parseEnv(source: Record<string, string | undefined>): Env {
-  const result = schema.safeParse(source);
-  if (!result.success) {
-    const problems = result.error.issues.map((issue) => `  ${issue.path.join(".")}: ${issue.message}`);
-    throw new Error(`Check your .env file (see .env.example):\n${problems.join("\n")}`);
-  }
-  return result.data;
+const checkoutSchema = z.object({
+  SITE_URL: z.url().refine((url) => !url.endsWith("/"), "must not end with a slash"),
+  STRIPE_SECRET_KEY: z
+    .string("is missing")
+    // A seat belt: until the launch phase, real cards can't be charged by mistake.
+    .regex(/^(sk|rk)_test_/, 'must be a TEST key, starting with "sk_test_"'),
+});
+
+const webhookSchema = z.object({
+  STRIPE_WEBHOOK_SECRET: z.string("is missing").startsWith("whsec_", 'must start with "whsec_"'),
+});
+
+type Source = Record<string, string | undefined>;
+
+function parser<Schema extends z.ZodObject>(schema: Schema) {
+  return (source: Source): z.infer<Schema> => {
+    const result = schema.safeParse(source);
+    if (!result.success) {
+      const problems = result.error.issues.map((issue) => `  ${issue.path.join(".")}: ${issue.message}`);
+      throw new Error(`Check your .env file (see .env.example):\n${problems.join("\n")}`);
+    }
+    return result.data;
+  };
 }
+
+// Checked separately, so the app still runs before Stripe is set up.
+export const parseEnv = parser(appSchema);
+export const parseAdminEnv = parser(adminSchema);
+export const parseCheckoutEnv = parser(checkoutSchema);
+export const parseWebhookEnv = parser(webhookSchema);

@@ -68,6 +68,7 @@ export async function deleteTestUsers(userIds: string[]) {
     await db.query("alter table public.credit_ledger disable trigger credit_ledger_no_change");
     await db.query("delete from public.credit_ledger where user_id = any($1)", [userIds]);
     await db.query("alter table public.credit_ledger enable trigger credit_ledger_no_change");
+    await db.query("delete from public.payments where user_id = any($1)", [userIds]);
     await db.query("delete from auth.users where id = any($1)", [userIds]);
     await db.query("commit");
   } catch (error) {
