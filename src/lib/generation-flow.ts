@@ -3,7 +3,9 @@ import { falEnv } from "@/lib/env";
 import type { Category } from "@/lib/content-filter";
 import { buildInput, type FinishedJob } from "@/lib/fal/payloads";
 import { cancelJob, checkJob, sendJob } from "@/lib/fal/queue";
-import { checkImage, logBlocked, reviewPrompt } from "@/lib/moderation";
+import { download, prepareFile, UnusableFile, type PreparedFile } from "@/lib/media";
+import { checkPictures, logBlocked, reviewPrompt } from "@/lib/moderation";
+import { saveFiles } from "@/lib/storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type NewGeneration = {
@@ -94,30 +96,40 @@ const fail = (id: string, failure: "rejected" | "failed" | "timed_out" | "blocke
 /** Records how a job ended. Safe to repeat. */
 async function settle(job: OpenJob, result: FinishedJob): Promise<string> {
   if (result.state === "failed") return fail(job.id, "failed", result.detail);
-  if (result.state === "blocked") return block(job.id, "sexual", result.detail);
 
-  // Look at a finished picture before anyone sees it or pays for it. If the check
-  // is down this throws, and the job is tried again later.
-  // Videos can't be checked this way yet; they rely on the prompt check and fal's own.
-  if (job.kind === "image") {
-    const check = await checkImage(result.url);
-    if (!check.allowed) return block(job.id, check.category, "Marked by the AI content check");
-  }
-  return callDatabase("complete_generation", { p_id: job.id, p_result_url: result.url });
-}
-
-/** The result isn't allowed: return the credits, and log it once. */
-async function block(id: string, category: Category, detail: string): Promise<string> {
-  const answer = await fail(id, "blocked", detail);
-  if (answer !== "failed") return answer;
-  const { data, error } = await createAdminClient()
+  const { data: take, error } = await createAdminClient()
     .from("generations")
-    .select("user_id, prompt")
-    .eq("id", id)
-    .single<{ user_id: string; prompt: string }>();
-  if (error) throw new Error(`Could not read generation ${id}: ${error.message}`);
-  await logBlocked(data.user_id, "result", category, "ai", data.prompt);
-  return answer;
+    .select("user_id, prompt, status")
+    .eq("id", job.id)
+    .single<{ user_id: string; prompt: string; status: string }>();
+  if (error) throw new Error(`Could not read generation ${job.id}: ${error.message}`);
+
+  /** The result isn't allowed: return the credits, and log it once. */
+  const block = async (category: Category, detail: string) => {
+    const answer = await fail(job.id, "blocked", detail);
+    if (answer === "failed") await logBlocked(take.user_id, "result", category, "ai", take.prompt);
+    return answer;
+  };
+  const complete = (filePath: string | null, previewPath: string | null) =>
+    callDatabase("complete_generation", { p_id: job.id, p_file_path: filePath, p_preview_path: previewPath });
+
+  if (result.state === "blocked") return block("sexual", result.detail);
+  // Already settled, so don't fetch the file again. The database notes a late result.
+  if (take.status === "succeeded" || take.status === "failed") return complete(null, null);
+
+  // Look at the file, then save it, and only then charge. If a step can't be done
+  // right now it throws, and the job is tried again later.
+  let file: PreparedFile;
+  try {
+    file = await prepareFile(job.kind, await download(result.url));
+  } catch (error) {
+    if (error instanceof UnusableFile) return fail(job.id, "failed", error.message);
+    throw error;
+  }
+  const check = await checkPictures(file.frames);
+  if (!check.allowed) return block(check.category, "Marked by the AI content check");
+  const { filePath, previewPath } = await saveFiles(take.user_id, job.id, file);
+  return complete(filePath, previewPath);
 }
 
 export type FalReport = { requestId: string; result: FinishedJob | null };

@@ -11,18 +11,20 @@
  *   [stuck]   the job never finishes
  *   [twice]   the webhook is sent twice
  *   [empty]   the webhook arrives without the result in it
+ *   [broken]  the finished file is damaged
  *   [marked]  fal's own safety checker marks the finished picture
  *
  * It also pretends to be OpenAI's content check:
  *
  *   [ai-adult], [ai-violence], [ai-minors]   the prompt is blocked by the AI check
- *   [unsafe]       the finished picture is blocked by the AI check
+ *   [unsafe]       the finished picture, or a later part of the video, is blocked by the AI check
  *   [check-later]  the AI check breaks after the prompt was approved
  */
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import sharp from "sharp";
 
 type Job = { id: string; prompt: string; webhook: string; done: boolean; error?: string; output: object };
 type Options = {
@@ -38,12 +40,14 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
   const cancelled: string[] = [];
   let submissions = 0;
   const moderation = { checked: 0, isDown: false, flagImages: false };
+  const files = { downloads: 0, areDown: false };
 
-  function moderate(body: string): object {
+  async function moderate(body: string): Promise<object> {
     moderation.checked++;
     const { input } = JSON.parse(body) as { input: { text?: string; image_url?: { url: string } }[] };
     const text = input.map((part) => part.text ?? "").join(" ");
-    const isBadImage = input.some(({ image_url: image }) => image && (moderation.flagImages || image.url.includes("unsafe")));
+    const picture = input.find((part) => part.image_url)?.image_url?.url;
+    const isBadImage = picture !== undefined && (moderation.flagImages || (await isRed(picture)));
     const categories = {
       sexual: isBadImage || text.includes("[ai-adult]"),
       "sexual/minors": text.includes("[ai-minors]"),
@@ -95,9 +99,12 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
     };
 
     if (url.pathname === "/.well-known/jwks.json") return send(200, { keys: [publicKey.export({ format: "jwk" })] });
-    if (url.pathname.startsWith("/files/")) return sendFile(url, response);
+    if (url.pathname.startsWith("/files/")) {
+      files.downloads++;
+      return files.areDown ? send(503, {}) : sendFile(url, response);
+    }
     if (url.pathname === "/v1/moderations") {
-      return moderation.isDown ? send(503, {}) : send(200, moderate(await readBody(request)));
+      return moderation.isDown ? send(503, {}) : send(200, await moderate(await readBody(request)));
     }
     if (!request.headers.authorization?.startsWith("Key ")) return send(401, { detail: "No key" });
 
@@ -123,12 +130,13 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
     if (prompt.includes("[busy]")) return send(503, { detail: "Busy, as requested" });
 
     const id = randomUUID();
-    const files = `http://localhost:${(server.address() as AddressInfo).port}/files`;
+    const folder = `http://localhost:${(server.address() as AddressInfo).port}/files`;
+    const kind = prompt.includes("[broken]") ? "broken" : prompt.includes("[unsafe]") ? "unsafe" : "sample";
     const output = url.pathname.includes("video")
-      ? { video: { url: `${files}/sample.webm?ratio=${ratio}` } }
+      ? { video: { url: `${folder}/${kind}.webm?ratio=${ratio}` } }
       : {
           images: [
-            { url: `${files}/${id}.svg?w=${size?.width ?? 1280}&h=${size?.height ?? 720}${prompt.includes("[unsafe]") ? "&unsafe" : ""}` },
+            { url: `${folder}/${id}.png?w=${size?.width ?? 1280}&h=${size?.height ?? 720}&kind=${kind}` },
           ],
           has_nsfw_concepts: [prompt.includes("[marked]")],
         };
@@ -145,6 +153,7 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
     jobs,
     cancelled,
     moderation,
+    files,
     signedRequest,
     submissions: () => submissions,
     close: () => new Promise((resolve) => server.close(resolve)),
@@ -164,10 +173,24 @@ const skies = [
   ["#0c1520", "#d3703f", "#0b1119"],
 ];
 
+/** In this pretend world, a red picture is an unsafe one. */
+async function isRed(dataUrl: string) {
+  const picture = Buffer.from(dataUrl.split(",")[1]!, "base64");
+  const [red, green, blue] = (await sharp(picture).stats()).channels.map(({ mean }) => mean);
+  return red! > 180 && green! < 60 && blue! < 60;
+}
+
 /** A drawn landscape, different for every job, standing in for an AI result. */
-function sendFile(url: URL, response: ServerResponse) {
+async function sendFile(url: URL, response: ServerResponse) {
+  const kind = url.searchParams.get("kind");
+  if (kind === "broken" || url.pathname.endsWith("/broken.webm")) {
+    response.writeHead(200).end("This is not a picture or a video.");
+    return;
+  }
   if (url.pathname.endsWith(".webm")) {
-    const file = readFileSync(new URL("./sample.webm", import.meta.url));
+    // unsafe.webm looks fine for three seconds and then turns red.
+    const name = url.pathname.endsWith("/unsafe.webm") ? "unsafe" : "sample";
+    const file = readFileSync(new URL(`./${name}.webm`, import.meta.url));
     response.writeHead(200, { "content-type": "video/webm", "content-length": file.length }).end(file);
     return;
   }
@@ -178,14 +201,16 @@ function sendFile(url: URL, response: ServerResponse) {
     `M0 ${h}V${h * level}` +
     Array.from({ length: 9 }, (_, i) => `L${(w * i) / 8} ${h * (level + (seed[i + offset]! / 255 - 0.5) * 0.16)}`).join("") +
     `V${h}Z`;
-  response.writeHead(200, { "content-type": "image/svg+xml" }).end(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
+  const scene = `
+    <circle cx="${w * (0.2 + (seed[1]! / 255) * 0.6)}" cy="${h * 0.42}" r="${Math.min(w, h) * 0.11}" fill="#fff3d1"/>
+    <path d="${ridge(0.62, 2)}" fill="${land}" opacity=".55"/><path d="${ridge(0.78, 12)}" fill="${land}"/>`;
+  const drawing = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
       <defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${top}"/><stop offset=".8" stop-color="${glow}"/></linearGradient></defs>
-      <rect width="${w}" height="${h}" fill="url(#s)"/>
-      <circle cx="${w * (0.2 + (seed[1]! / 255) * 0.6)}" cy="${h * 0.42}" r="${Math.min(w, h) * 0.11}" fill="#fff3d1"/>
-      <path d="${ridge(0.62, 2)}" fill="${land}" opacity=".55"/><path d="${ridge(0.78, 12)}" fill="${land}"/>
-    </svg>`,
-  );
+      <rect width="${w}" height="${h}" fill="${kind === "unsafe" ? "#ff0000" : "url(#s)"}"/>
+      ${kind === "unsafe" ? "" : scene}
+    </svg>`;
+  const picture = await sharp(Buffer.from(drawing)).png().toBuffer();
+  response.writeHead(200, { "content-type": "image/png" }).end(picture);
 }
 
 if (import.meta.main) {

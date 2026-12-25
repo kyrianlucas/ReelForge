@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendAlerts } from "@/lib/alerts";
 import { requestGeneration, settleStuckJobs, type NewGeneration } from "@/lib/generation-flow";
+import { deleteOldFiles } from "@/lib/storage";
 import { prepareUpload } from "@/lib/uploads";
 import { POST as falWebhook } from "@/app/api/webhooks/fal/route";
 import { startFakeFal } from "../../scripts/fake-fal";
@@ -41,6 +42,7 @@ afterAll(async () => {
   await fal.close();
   await pool.query("delete from public.owner_alerts where body ~ any ($1)", [users]);
   await deleteTestUsers(users);
+  await deleteOldFiles();
   await pool.end();
 });
 
@@ -380,7 +382,7 @@ describe("the content check", () => {
     const job = newJob(ada, prompt);
     expect(await requestGeneration(job)).toEqual({ answer: "started" });
     await waitForWebhook();
-    expect(await read(job.id)).toMatchObject({ status: "failed", failure: "blocked", result_url: null });
+    expect(await read(job.id)).toMatchObject({ status: "failed", failure: "blocked", file_path: null });
     expect(await credits(pool, ada)).toEqual({ balance: 10, held: 0 });
     expect(await blockedFor(ada)).toEqual([{ stage: "result", category: "sexual", source: "ai" }]);
   });
@@ -391,7 +393,7 @@ describe("the content check", () => {
     expect(await requestGeneration(job)).toEqual({ answer: "started" });
     await waitForWebhook();
     expect(webhookStatuses).toEqual([500]);
-    expect(await read(job.id)).toMatchObject({ status: "running", result_url: null });
+    expect(await read(job.id)).toMatchObject({ status: "running", file_path: null });
 
     fal.moderation.isDown = false;
     await pool.query("update public.generations set created_at = now() - interval '16 minutes' where id = $1", [job.id]);

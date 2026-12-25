@@ -10,6 +10,12 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The video tool is a program, not code, so it is copied along as it is.
+  serverExternalPackages: ["ffmpeg-static"],
+  outputFileTracingIncludes: {
+    "/api/webhooks/fal": ["./node_modules/ffmpeg-static/ffmpeg*"],
+    "/api/jobs/run": ["./node_modules/ffmpeg-static/ffmpeg*"],
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

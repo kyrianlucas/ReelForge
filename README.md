@@ -2,7 +2,7 @@
 
 An AI image and video studio. ReelForge doesn't train models; it runs existing ones through fal.ai, and it is built so that money can't leak: every credit is accounted for before anything is generated.
 
-**Status: Phase 5 of 9, Protection.** Accounts, credits, Stripe payments (test mode), the generation flow, spending limits and content checks work, using a pretend fal.ai and a pretend content check.
+**Status: Phase 6 of 9, Storage.** Accounts, credits, Stripe payments (test mode), the generation flow, spending limits, content checks and private storage work, using a pretend fal.ai and a pretend content check.
 
 ## Run it on your computer
 
@@ -31,7 +31,7 @@ Stop the database with `npm run db:stop`. Your local data is kept.
 | `npm run lint` | Common mistakes |
 | `npm run typecheck` | TypeScript types |
 | `npm run test:unit` | Form rules, settings, credit history, checkout and the content filter |
-| `npm run test:db` | Credits, payments, generation, limits, content checks, uploads, race conditions, database security and email verification (needs the database running) |
+| `npm run test:db` | Credits, payments, generation, limits, content checks, uploads, file storage, race conditions, database security and email verification (needs the database running) |
 
 GitHub runs all of these on every push.
 
@@ -80,7 +80,7 @@ Only the webhook adds credits, and only after checking Stripe's signature. Retur
 2. **Price:** fal's cost x markup x exchange rate, worked out in the database. If it differs from the price on the button, nothing happens.
 3. **Reserve:** the credits are set aside.
 4. **Send:** the job goes to fal once. It is never resent automatically, because a resend could be a second paid job.
-5. **Settle:** a signed webhook reports success (charge) or failure (credits returned). Finished pictures are checked before they are shown or charged.
+5. **Settle:** a signed webhook reports success (charge) or failure (credits returned). The finished file is checked and saved in our own storage before the credits are charged.
 
 If no webhook arrives within 15 minutes, a timer asks fal what happened, cancels the job if it is still running, and settles it. If our server or fal is down, the database itself returns the credits after an hour.
 
@@ -97,7 +97,8 @@ The pretend fal.ai costs nothing and fails on command. Put one of these in a pro
 | `[twice]` | The webhook is sent twice |
 | `[empty]` | The webhook arrives without the result |
 | `[ai-adult]`, `[ai-violence]`, `[ai-minors]` | The AI check blocks the prompt |
-| `[unsafe]` | The AI check blocks the finished picture |
+| `[broken]` | The finished file is damaged |
+| `[unsafe]` | The AI check blocks the finished picture, or a later part of the video |
 | `[marked]` | fal's own safety checker blocks the finished picture |
 | `[check-later]` | The AI check breaks after approving the prompt. Restart the pretend fal.ai to repair it |
 
@@ -131,9 +132,22 @@ Turning it off also ends a pause caused by the cap. If the day's total is still 
 What the checks can't do:
 
 - They only know the public figures listed in `src/lib/public-figures.ts`, and can't recognise a real person's face.
-- Finished videos aren't looked at yet. They rely on the prompt check and on fal's own.
+- For videos they look at one picture per second, so something shorter can slip through. Sound isn't checked.
 
 **Uploads** (used from Phase 8) must be real JPEG, PNG or WebP pictures of up to 10 MB. They are redrawn, which removes hidden data such as GPS location, and then checked.
+
+## Storage
+
+A finished file goes from fal to our own private Supabase bucket, `takes`.
+
+1. **Download:** up to 50 MB. The real contents decide what it is, not its name.
+2. **Check:** pictures, and one frame per second of video, go to the AI check.
+3. **Save:** the original, plus a small WebP preview for the gallery.
+4. **Charge:** only now. If a step fails, it is tried again; if it never works, the credits come back.
+
+- **Private:** browsers can't reach the bucket. `/media/...` checks who is asking and hands out a link that works for an hour.
+- **30 days:** the gallery counts down and warns in the last week. Expired files stop opening at once, and a timer deletes them within about ten minutes. The setting is `keep_files_days` in `app_settings`, and it only affects new takes.
+- **Cheap to show:** the gallery loads only previews, and browsers remember them.
 
 ## Where things are
 
@@ -151,6 +165,7 @@ What the checks can't do:
 
 - Add a Stripe webhook for `/api/webhooks/stripe` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`.
 - Store the site address and `CRON_SECRET` in Supabase Vault as `app_url` and `cron_secret`, so the timer can reach the app.
+- Set the upload limit of the hosted Supabase project to at least 50 MB, and watch its storage and bandwidth use. The free plan has little room for video.
 - Get an OpenAI key and set `OPENAI_API_KEY` and `MODERATION_URL`. The app refuses the real fal without the real content check.
 - Set `SMTP_URL`, `ALERT_FROM` and `OWNER_EMAIL`, then check that an alert arrives.
 - Check every price in the `models` table against fal's current prices.

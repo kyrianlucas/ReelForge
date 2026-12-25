@@ -26,7 +26,8 @@ export type Take = {
   aspect_ratio: string;
   status: "queued" | "running" | "succeeded" | "failed";
   credits: number;
-  result_url: string | null;
+  /** Whole days until the files are deleted. Zero means they are gone. Null while there is no file. */
+  days_left: number | null;
   failure: "rejected" | "failed" | "timed_out" | "blocked" | null;
 };
 
@@ -48,10 +49,14 @@ export async function getMyTakes(): Promise<Take[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("generations")
-    .select("id, model_id, prompt, seconds, aspect_ratio, status, credits, result_url, failure")
+    .select("id, model_id, prompt, seconds, aspect_ratio, status, credits, failure, expires_at")
     .order("created_at", { ascending: false })
     .limit(24)
-    .overrideTypes<Take[], { merge: false }>();
+    .overrideTypes<(Omit<Take, "days_left"> & { expires_at: string | null })[], { merge: false }>();
   if (error) throw new Error(`Could not load your takes: ${error.message}`);
-  return data;
+  const now = Date.now();
+  return data.map(({ expires_at: expiresAt, ...take }) => ({
+    ...take,
+    days_left: expiresAt && Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 86_400_000)),
+  })) as Take[];
 }

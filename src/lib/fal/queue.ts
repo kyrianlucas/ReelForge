@@ -31,6 +31,8 @@ export async function sendJob(endpoint: string, input: object, webhookUrl: strin
         // Ask fal to drop the job if it hasn't started within 10 minutes. That is
         // before we call it stuck, so we don't pay for a job we already gave up on.
         "X-Fal-Request-Start-Timeout": "600",
+        // We keep our own copy, so fal can delete theirs after a day.
+        "X-Fal-Object-Lifecycle-Preference": JSON.stringify({ expiration_duration_seconds: 86_400 }),
       },
       body: JSON.stringify(input),
       redirect: "error",

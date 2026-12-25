@@ -50,6 +50,7 @@ function Frame({ take, model }: { take: Take; model: StudioModel | undefined }) 
           {details.filter(Boolean).join(", ")}
           {take.status === "succeeded" && `, ${credits}`}
         </p>
+        {take.days_left ? <Expiry id={take.id} daysLeft={take.days_left} /> : null}
       </div>
     </li>
   );
@@ -65,7 +66,16 @@ function Picture({ take, credits }: { take: Take; credits: string }) {
       </p>
     );
   }
-  if (!take.result_url) {
+  if (take.days_left === 0) {
+    return (
+      <p className="px-6 text-center leading-relaxed">
+        <span className="font-semibold">Deleted</span>
+        <br />
+        <span className="text-dim">The time we keep files is over</span>
+      </p>
+    );
+  }
+  if (take.status !== "succeeded") {
     return (
       <div className="developing grid size-full place-items-center">
         <p role="status" className="text-center leading-relaxed">
@@ -76,12 +86,32 @@ function Picture({ take, credits }: { take: Take; credits: string }) {
       </div>
     );
   }
+  const [file, preview] = [`/media/${take.id}/file`, `/media/${take.id}/preview`];
   const className = "absolute inset-0 size-full object-contain";
   return take.seconds ? (
-    <video src={take.result_url} controls loop muted playsInline preload="metadata" className={className} />
+    // Nothing but the preview is downloaded until someone presses play.
+    <video src={file} poster={preview} controls loop playsInline preload="none" className={className} />
   ) : (
-    // Results come from fal's servers for now; Phase 6 stores and resizes them.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={take.result_url} alt={take.prompt} loading="lazy" className={className} />
+    <a href={file} target="_blank" className="absolute inset-0">
+      {/* Already small, and private. The image optimiser would store it a second time. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={preview} alt={take.prompt} loading="lazy" className={className} />
+    </a>
+  );
+}
+
+const WARN_DAYS = 7;
+
+/** How long the take is kept. Turns into a warning in the last week. */
+function Expiry({ id, daysLeft }: { id: string; daysLeft: number }) {
+  const isSoon = daysLeft <= WARN_DAYS;
+  const when = daysLeft === 1 ? "Deletes within a day" : `Deletes in ${daysLeft} days`;
+  return (
+    <p className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-seam pt-3 text-[0.95rem]">
+      <span className={isSoon ? "font-medium text-alert" : "text-dim"}>{when}</span>
+      <a href={`/media/${id}/download`} className="text-link py-1">
+        {isSoon ? "Download now" : "Download"}
+      </a>
+    </p>
   );
 }

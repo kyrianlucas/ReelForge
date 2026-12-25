@@ -1,7 +1,7 @@
 import "server-only";
 import sharp, { type OutputInfo } from "sharp";
 import type { Category } from "@/lib/content-filter";
-import { checkImage, logBlocked } from "@/lib/moderation";
+import { checkPictures, logBlocked } from "@/lib/moderation";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MIN_SIDE = 300;
@@ -42,7 +42,7 @@ export async function prepareUpload(userId: string, file: Uint8Array): Promise<U
   }
 
   // If the check can't be reached, this throws and the upload isn't accepted.
-  const check = await checkImage(`data:image/jpeg;base64,${output.data.toString("base64")}`);
+  const check = await checkPictures([output.data]);
   if (!check.allowed) {
     await logBlocked(userId, "upload", check.category, "ai");
     return { ok: false, reason: "blocked", category: check.category };

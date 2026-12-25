@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { POST as stuckJobs } from "@/app/api/jobs/run/route";
 import { POST as falWebhook } from "@/app/api/webhooks/fal/route";
 import { startGeneration, type NewGeneration } from "@/lib/generation-flow";
+import { deleteOldFiles } from "@/lib/storage";
 import { startFakeFal } from "../../scripts/fake-fal";
 import { actAs, call, createUser, credits, deleteTestUsers, inRollback, pool } from "./helpers";
 
@@ -43,6 +44,7 @@ beforeEach(() => {
 afterAll(async () => {
   await fal.close();
   await deleteTestUsers(users);
+  await deleteOldFiles();
   await pool.end();
 });
 
@@ -96,7 +98,7 @@ describe("a normal generation", () => {
     expect(await startGeneration(job)).toBe("started");
     await waitFor(job.id, "succeeded");
     expect(await credits(pool, user)).toEqual({ balance: 100 - PRICE, held: 0 });
-    expect((await read(job.id)).result_url).toMatch(/sample\.webm/);
+    expect((await read(job.id)).file_path).toBe(`${user}/${job.id}/take.webm`);
   });
 
   it("charges once when fal reports it twice", async () => {
@@ -237,7 +239,7 @@ describe("the stuck-job check", () => {
     const { user, id } = await start("[stuck]");
     await makeOld(id, 16);
     await checkStuckJobs();
-    expect(await call(pool, "complete_generation", id, "https://example.test/late.mp4")).toBe("too_late");
+    expect(await call(pool, "complete_generation", id, "late.mp4", "late.webp")).toBe("too_late");
     expect(await credits(pool, user)).toEqual({ balance: 100, held: 0 });
     expect((await read(id)).late_success_at).not.toBeNull();
   });
@@ -249,7 +251,7 @@ describe("the stuck-job check", () => {
       const results = await Promise.all(
         Array.from({ length: 10 }, (_, i) =>
           i % 2
-            ? call(pool, "complete_generation", id, "https://example.test/a.mp4")
+            ? call(pool, "complete_generation", id, "a.mp4", "a.webp")
             : call(pool, "fail_generation", id, "timed_out"),
         ),
       );

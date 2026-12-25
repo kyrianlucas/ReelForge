@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { sendAlerts } from "@/lib/alerts";
 import { jobsEnv } from "@/lib/env";
 import { settleStuckJobs } from "@/lib/generation-flow";
+import { deleteOldFiles } from "@/lib/storage";
 
 export const maxDuration = 60;
 
@@ -16,15 +17,17 @@ export async function POST(request: Request) {
   }
 
   // Side by side, so a problem with email never delays returning credits.
-  const [settled, alertsSent] = await Promise.allSettled([settleStuckJobs(), sendAlerts()]);
-  for (const task of [settled, alertsSent]) {
+  const tasks = await Promise.allSettled([settleStuckJobs(), sendAlerts(), deleteOldFiles()]);
+  const [settled, alertsSent, filesDeleted] = tasks;
+  for (const task of tasks) {
     if (task.status === "rejected") console.error("Background work failed:", task.reason);
   }
-  const ok = settled.status === "fulfilled" && alertsSent.status === "fulfilled";
+  const ok = tasks.every(({ status }) => status === "fulfilled");
   return Response.json(
     {
       settled: settled.status === "fulfilled" ? settled.value : null,
       alertsSent: alertsSent.status === "fulfilled" ? alertsSent.value : null,
+      filesDeleted: filesDeleted.status === "fulfilled" ? filesDeleted.value : null,
     },
     { status: ok ? 200 : 500 },
   );

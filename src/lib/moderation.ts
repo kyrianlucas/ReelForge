@@ -58,5 +58,16 @@ export async function reviewPrompt(userId: string, prompt: string): Promise<Filt
   return result;
 }
 
-/** Checks a picture without logging. The caller decides what a "no" means. */
-export const checkImage = (url: string) => askAi([{ type: "image_url", image_url: { url } }]);
+/**
+ * Checks JPEG pictures without logging. The caller decides what a "no" means.
+ * Each one is a separate question, so every picture gets its own answer.
+ */
+export async function checkPictures(pictures: Buffer[]): Promise<FilterResult> {
+  const answers = await Promise.all(
+    pictures.map((picture) => {
+      const url = `data:image/jpeg;base64,${picture.toString("base64")}`;
+      return askAi([{ type: "image_url", image_url: { url } }]);
+    }),
+  );
+  return answers.find((answer) => !answer.allowed) ?? { allowed: true };
+}
