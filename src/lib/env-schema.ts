@@ -30,18 +30,34 @@ const webhookSchema = z.object({
   STRIPE_WEBHOOK_SECRET: z.string("is missing").startsWith("whsec_", 'must start with "whsec_"'),
 });
 
-// Another seat belt: only the pretend fal on this computer is allowed until the
-// spending cap and kill switch exist (Phase 5).
-const pretendFalOnly = addressWithoutSlash.refine(
-  (url) => new URL(url).hostname === "localhost",
-  "must be the pretend fal on localhost for now",
-);
+// Each service is either the real one or a pretend one on this computer. Nothing
+// else, so a typo can't send our keys or prompts to a stranger.
+const isPretend = (url: string) => new URL(url).hostname === "localhost";
+const realOrPretend = (real: string) =>
+  z.url("is missing").refine((url) => url === real || isPretend(url), `must be ${real}, or a pretend one on localhost`);
 
-const falSchema = z.object({
-  SITE_URL: addressWithoutSlash,
-  FAL_KEY: z.string("is missing").min(1, "is missing"),
-  FAL_QUEUE_URL: pretendFalOnly,
-  FAL_JWKS_URL: pretendFalOnly,
+const moderationSchema = z.object({
+  OPENAI_API_KEY: z.string("is missing").min(1, "is missing"),
+  MODERATION_URL: realOrPretend("https://api.openai.com/v1/moderations"),
+});
+
+const falSchema = moderationSchema
+  .extend({
+    SITE_URL: addressWithoutSlash,
+    FAL_KEY: z.string("is missing").min(1, "is missing"),
+    FAL_QUEUE_URL: realOrPretend("https://queue.fal.run"),
+    FAL_JWKS_URL: realOrPretend("https://rest.fal.ai/.well-known/jwks.json"),
+  })
+  // A seat belt: the real fal never runs with a pretend content check or pretend signatures.
+  .refine((env) => new Set([env.FAL_QUEUE_URL, env.FAL_JWKS_URL, env.MODERATION_URL].map(isPretend)).size === 1, {
+    path: ["FAL_QUEUE_URL"],
+    message: "FAL_QUEUE_URL, FAL_JWKS_URL and MODERATION_URL must be all real or all pretend",
+  });
+
+const alertsSchema = z.object({
+  SMTP_URL: z.string("is missing").regex(/^smtps?:\/\//, "must start with smtp:// or smtps://"),
+  ALERT_FROM: z.string("is missing").min(1, "is missing"),
+  OWNER_EMAIL: z.email("must be your email address"),
 });
 
 const jobsSchema = z.object({
@@ -68,3 +84,5 @@ export const parseCheckoutEnv = parser(checkoutSchema);
 export const parseWebhookEnv = parser(webhookSchema);
 export const parseFalEnv = parser(falSchema);
 export const parseJobsEnv = parser(jobsSchema);
+export const parseModerationEnv = parser(moderationSchema);
+export const parseAlertsEnv = parser(alertsSchema);

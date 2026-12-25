@@ -15,7 +15,7 @@
     "test:unit": "vitest run --project unit",
     "test:db": "vitest run --project db",
     "fal:fake": "node scripts/fake-fal.ts",
-    "jobs:check": "node --env-file=.env scripts/check-stuck-jobs.ts",
+    "jobs:run": "node --env-file=.env scripts/run-jobs.ts",
     "db:start": "supabase start && docker restart supabase_auth_reelforge",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset"
@@ -25,15 +25,18 @@
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.121.0",
     "next": "^16.5.3",
+    "nodemailer": "^11.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
+    "sharp": "^0.35.6",
     "stripe": "^23.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

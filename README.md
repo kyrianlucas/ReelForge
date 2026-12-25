@@ -2,7 +2,7 @@
 
 An AI image and video studio. ReelForge doesn't train models; it runs existing ones through fal.ai, and it is built so that money can't leak: every credit is accounted for before anything is generated.
 
-**Status: Phase 4 of 9, Safe generation.** Accounts, credits, Stripe payments (test mode) and the generation flow work, using a pretend fal.ai. Spending limits come next, and then the real fal.ai.
+**Status: Phase 5 of 9, Protection.** Accounts, credits, Stripe payments (test mode), the generation flow, spending limits and content checks work, using a pretend fal.ai and a pretend content check.
 
 ## Run it on your computer
 
@@ -13,7 +13,7 @@ You need Node.js 24 or newer, and Docker Desktop running.
 3. Copy `.env.example` to `.env`
 4. Run `npx supabase status` and copy the publishable and secret keys into `.env`
 5. In `.env`, set `CRON_SECRET` to any random text of 32 characters or more
-6. Start the pretend fal.ai in its own terminal: `npm run fal:fake`
+6. Start the pretend fal.ai and content check in their own terminal: `npm run fal:fake`
 7. Start the app: `npm run dev`, then open http://localhost:3000
 
 | Local page | What it's for |
@@ -31,7 +31,7 @@ Stop the database with `npm run db:stop`. Your local data is kept.
 | `npm run lint` | Common mistakes |
 | `npm run typecheck` | TypeScript types |
 | `npm run test:unit` | Form rules, settings, credit history, checkout and the content filter |
-| `npm run test:db` | Credits, payments, generation, race conditions, database security and email verification (needs the database running) |
+| `npm run test:db` | Credits, payments, generation, limits, content checks, uploads, race conditions, database security and email verification (needs the database running) |
 
 GitHub runs all of these on every push.
 
@@ -76,11 +76,11 @@ Only the webhook adds credits, and only after checking Stripe's signature. Retur
 
 ## Generation
 
-1. **Filter:** the prompt is checked before anything else happens.
+1. **Check:** the limits and the prompt are checked before anything else happens.
 2. **Price:** fal's cost x markup x exchange rate, worked out in the database. If it differs from the price on the button, nothing happens.
 3. **Reserve:** the credits are set aside.
 4. **Send:** the job goes to fal once. It is never resent automatically, because a resend could be a second paid job.
-5. **Settle:** a signed webhook reports success (charge) or failure (credits returned).
+5. **Settle:** a signed webhook reports success (charge) or failure (credits returned). Finished pictures are checked before they are shown or charged.
 
 If no webhook arrives within 15 minutes, a timer asks fal what happened, cancels the job if it is still running, and settles it. If our server or fal is down, the database itself returns the credits after an hour.
 
@@ -96,8 +96,44 @@ The pretend fal.ai costs nothing and fails on command. Put one of these in a pro
 | `[stuck]` | The job never finishes |
 | `[twice]` | The webhook is sent twice |
 | `[empty]` | The webhook arrives without the result |
+| `[ai-adult]`, `[ai-violence]`, `[ai-minors]` | The AI check blocks the prompt |
+| `[unsafe]` | The AI check blocks the finished picture |
+| `[marked]` | fal's own safety checker blocks the finished picture |
+| `[check-later]` | The AI check breaks after approving the prompt. Restart the pretend fal.ai to repair it |
 
-Run the stuck-job check by hand with `npm run jobs:check`.
+Settle stuck jobs and send waiting alerts by hand with `npm run jobs:run`.
+
+## Protection
+
+Every limit is checked inside the database, in the same step that reserves the credits. The numbers are in the `app_settings` table.
+
+| Limit | Default | What happens |
+|---|---|---|
+| Daily cap on fal costs, whole site | US$50 | Generation pauses for everyone until midnight (Toronto), and you get an email |
+| Kill switch | Off | Generation stops until you turn it off |
+| Takes per user | 3 a minute, 50 in 24 hours | The user is asked to wait |
+| New accounts | One CA$5 pack in the first 7 days | Bigger packs show when they open |
+| Free take | One FLUX schnell picture | Only after the email address is confirmed |
+
+Running and failed jobs count towards the cap, because fal may bill them. The cap uses our own cost estimates, so also keep only a small prepaid balance at fal, with auto top-up off.
+
+Until the admin page exists, use the kill switch from the SQL editor in Supabase Studio:
+
+```sql
+select public.set_generation_paused(true);  -- stop
+select public.set_generation_paused(false); -- continue
+```
+
+Turning it off also ends a pause caused by the cap. If the day's total is still at the cap, the next request pauses it again; raise `daily_cap_usd` first.
+
+**Content checks.** A word list runs first, then OpenAI's moderation service. Sexual content, graphic violence, hate, self-harm and named public figures are blocked. If the service can't be reached, nothing is generated. Three blocked attempts in 30 days flag an account. Anything sexual about minors alerts you at once. Blocked attempts are kept for 180 days.
+
+What the checks can't do:
+
+- They only know the public figures listed in `src/lib/public-figures.ts`, and can't recognise a real person's face.
+- Finished videos aren't looked at yet. They rely on the prompt check and on fal's own.
+
+**Uploads** (used from Phase 8) must be real JPEG, PNG or WebP pictures of up to 10 MB. They are redrawn, which removes hidden data such as GPS location, and then checked.
 
 ## Where things are
 
@@ -107,7 +143,7 @@ Run the stuck-job check by hand with `npm run jobs:check`.
 | `src/actions` | Server code that runs when a form is sent |
 | `src/lib` | Shared logic: login checks, validation, database client |
 | `src/components` | Reusable pieces of the interface |
-| `scripts` | The pretend fal.ai, and a manual stuck-job check |
+| `scripts` | The pretend fal.ai, and a way to run background work by hand |
 | `supabase/migrations` | The database, as a series of changes |
 | `tests` | Automated tests |
 
@@ -115,6 +151,8 @@ Run the stuck-job check by hand with `npm run jobs:check`.
 
 - Add a Stripe webhook for `/api/webhooks/stripe` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`.
 - Store the site address and `CRON_SECRET` in Supabase Vault as `app_url` and `cron_secret`, so the timer can reach the app.
+- Get an OpenAI key and set `OPENAI_API_KEY` and `MODERATION_URL`. The app refuses the real fal without the real content check.
+- Set `SMTP_URL`, `ALERT_FROM` and `OWNER_EMAIL`, then check that an alert arrives.
 - Check every price in the `models` table against fal's current prices.
 - Supabase's built-in email sends only a couple of messages an hour. Connect a real email provider.
 - In the hosted Supabase project, turn on **Confirm email** and **Confirm phone**. Without both, sign-up reveals which emails have accounts.

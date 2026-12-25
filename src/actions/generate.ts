@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { sendAlerts } from "@/lib/alerts";
 import { requireUser } from "@/lib/auth";
-import { checkPrompt } from "@/lib/content-filter";
-import { startGeneration, type StartAnswer } from "@/lib/generation-flow";
+import { blockedMessages } from "@/lib/content-filter";
+import { requestGeneration, type StartAnswer } from "@/lib/generation-flow";
 import { generationSchema, type FormState } from "@/lib/validation";
 
 const answers: Record<StartAnswer, FormState> = {
@@ -14,6 +16,9 @@ const answers: Record<StartAnswer, FormState> = {
   insufficient_credits: { error: "You don't have enough credits for this take." },
   account_suspended: { error: "Your account is suspended, so you can't generate right now." },
   refused: { error: "The model refused this take. Your credits are back in your balance." },
+  paused: { error: "ReelForge is taking a short break from new takes. Your credits are safe. Try again later." },
+  too_fast: { error: "That's a lot of takes at once. Wait a minute, then try again." },
+  daily_limit: { error: "You've reached today's limit for new takes. Try again tomorrow." },
 };
 
 export async function generate(_previous: FormState, formData: FormData): Promise<FormState> {
@@ -21,13 +26,15 @@ export async function generate(_previous: FormState, formData: FormData): Promis
   const parsed = generationSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0]!.message };
 
-  // First, before any credits move.
-  const filter = checkPrompt(parsed.data.prompt);
-  if (!filter.allowed) return { error: `${filter.reason} Nothing was sent and no credits were used.` };
-
   try {
     const { requestId, ...job } = parsed.data;
-    return answers[await startGeneration({ ...job, id: requestId, userId: user.id })];
+    const { answer, blocked } = await requestGeneration({ ...job, id: requestId, userId: user.id });
+    if (blocked || answer === "paused") {
+      // There may be news for the owner. If this fails, the timer sends it.
+      after(() => sendAlerts().catch((error) => console.error("Alerts were not sent:", error)));
+    }
+    if (blocked) return { error: `${blockedMessages[blocked]} Nothing was sent and no credits were used.` };
+    return answers[answer];
   } catch (error) {
     console.error("Generation could not start:", error);
     return { error: "Something went wrong on our side. If credits were held, they return to you automatically." };

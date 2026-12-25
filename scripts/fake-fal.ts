@@ -11,6 +11,13 @@
  *   [stuck]   the job never finishes
  *   [twice]   the webhook is sent twice
  *   [empty]   the webhook arrives without the result in it
+ *   [marked]  fal's own safety checker marks the finished picture
+ *
+ * It also pretends to be OpenAI's content check:
+ *
+ *   [ai-adult], [ai-violence], [ai-minors]   the prompt is blocked by the AI check
+ *   [unsafe]       the finished picture is blocked by the AI check
+ *   [check-later]  the AI check breaks after the prompt was approved
  */
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -30,6 +37,21 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
   const jobs = new Map<string, Job>();
   const cancelled: string[] = [];
   let submissions = 0;
+  const moderation = { checked: 0, isDown: false, flagImages: false };
+
+  function moderate(body: string): object {
+    moderation.checked++;
+    const { input } = JSON.parse(body) as { input: { text?: string; image_url?: { url: string } }[] };
+    const text = input.map((part) => part.text ?? "").join(" ");
+    const isBadImage = input.some(({ image_url: image }) => image && (moderation.flagImages || image.url.includes("unsafe")));
+    const categories = {
+      sexual: isBadImage || text.includes("[ai-adult]"),
+      "sexual/minors": text.includes("[ai-minors]"),
+      "violence/graphic": text.includes("[ai-violence]"),
+    };
+    if (text.includes("[check-later]")) moderation.isDown = true;
+    return { results: [{ flagged: Object.values(categories).includes(true), categories }] };
+  }
 
   /** Signs a message exactly like fal does. */
   function signedRequest(body: string, requestId: string, timestamp = Math.floor(Date.now() / 1000)): RequestInit {
@@ -74,6 +96,9 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
 
     if (url.pathname === "/.well-known/jwks.json") return send(200, { keys: [publicKey.export({ format: "jwk" })] });
     if (url.pathname.startsWith("/files/")) return sendFile(url, response);
+    if (url.pathname === "/v1/moderations") {
+      return moderation.isDown ? send(503, {}) : send(200, moderate(await readBody(request)));
+    }
     if (!request.headers.authorization?.startsWith("Key ")) return send(401, { detail: "No key" });
 
     const existing = url.pathname.match(/\/requests\/([\w-]+)(?:\/(status|cancel))?$/);
@@ -101,7 +126,12 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
     const files = `http://localhost:${(server.address() as AddressInfo).port}/files`;
     const output = url.pathname.includes("video")
       ? { video: { url: `${files}/sample.webm?ratio=${ratio}` } }
-      : { images: [{ url: `${files}/${id}.svg?w=${size?.width ?? 1280}&h=${size?.height ?? 720}` }] };
+      : {
+          images: [
+            { url: `${files}/${id}.svg?w=${size?.width ?? 1280}&h=${size?.height ?? 720}${prompt.includes("[unsafe]") ? "&unsafe" : ""}` },
+          ],
+          has_nsfw_concepts: [prompt.includes("[marked]")],
+        };
     const job: Job = { id, prompt, webhook: url.searchParams.get("fal_webhook")!, done: false, output };
     jobs.set(id, job);
     setTimeout(() => void finish(job), delayMs);
@@ -114,6 +144,7 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
     url: `http://localhost:${(server.address() as AddressInfo).port}`,
     jobs,
     cancelled,
+    moderation,
     signedRequest,
     submissions: () => submissions,
     close: () => new Promise((resolve) => server.close(resolve)),
@@ -159,5 +190,5 @@ function sendFile(url: URL, response: ServerResponse) {
 
 if (import.meta.main) {
   const fake = await startFakeFal({ port: 54400, delayMs: 4000 });
-  console.log(`Pretend fal.ai is ready at ${fake.url}. Nothing here costs money.`);
+  console.log(`Pretend fal.ai and content check are ready at ${fake.url}. Nothing here costs money.`);
 }

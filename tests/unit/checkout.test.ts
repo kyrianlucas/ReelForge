@@ -22,11 +22,18 @@ function buy(fields: Record<string, string>) {
   return buyPack({}, form);
 }
 
+/** What the database says when we ask to create an order. */
+const createdAt = "2026-12-24T12:00:00.000Z";
+const answerWith = (answer: string) =>
+  rpc.mockReset().mockImplementation(() => ({
+    single: async () => ({ data: { answer, payment_id: "payment-1", payment_created_at: createdAt }, error: null }),
+  }));
+
 beforeEach(() => {
   vi.stubEnv("SITE_URL", "http://localhost:3000");
   vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_example");
   vi.spyOn(console, "error").mockImplementation(() => {});
-  rpc.mockReset().mockResolvedValue({ data: "payment-1", error: null });
+  answerWith("ok");
   createSession.mockReset().mockResolvedValue({ url: "https://checkout.stripe.test/1" });
 });
 
@@ -53,9 +60,29 @@ describe("buyPack", () => {
   });
 
   it("never opens checkout for a suspended account", async () => {
-    rpc.mockResolvedValue({ data: null, error: null });
+    answerWith("account_suspended");
     expect((await buy({ packId: "short" })).error).toMatch(/suspended/);
     expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it("explains the limit for new accounts", async () => {
+    answerWith("new_account_limit");
+    expect((await buy({ packId: "epic" })).error).toMatch(/first week/);
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it("asks Stripe for exactly the same checkout when the order is the same", async () => {
+    await expect(buy({ packId: "short" })).rejects.toThrow();
+    await expect(buy({ packId: "short" })).rejects.toThrow();
+    const [first, second] = createSession.mock.calls;
+    expect(first).toEqual(second);
+    expect(first![0].expires_at).toBe(Date.parse(createdAt) / 1000 + 23 * 60 * 60);
+  });
+
+  it("lets go of the order when Stripe fails, so the user can try again", async () => {
+    createSession.mockRejectedValue(new Error("Stripe is down"));
+    expect((await buy({ packId: "short" })).error).toMatch(/haven't been charged/);
+    expect(rpc).toHaveBeenLastCalledWith("abandon_payment", { p_payment_id: "payment-1" });
   });
 
   it("refuses to run with a live Stripe key", async () => {

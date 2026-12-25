@@ -27,7 +27,7 @@ export type Take = {
   status: "queued" | "running" | "succeeded" | "failed";
   credits: number;
   result_url: string | null;
-  failure: "rejected" | "failed" | "timed_out" | null;
+  failure: "rejected" | "failed" | "timed_out" | "blocked" | null;
 };
 
 /** The models on offer, with prices worked out by the database. */

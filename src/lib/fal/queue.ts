@@ -1,7 +1,7 @@
 import "server-only";
 import { ApiError, createFalClient } from "@fal-ai/client";
 import { falEnv } from "@/lib/env";
-import { findResultUrl } from "./payloads";
+import { readResult, type FinishedJob } from "./payloads";
 
 export type SendResult =
   | { outcome: "accepted"; requestId: string }
@@ -10,7 +10,7 @@ export type SendResult =
   /** We got no clear answer. The job MAY be running, so don't return credits yet. */
   | { outcome: "unknown"; detail: string };
 
-export type JobState = { state: "running" } | { state: "succeeded"; url: string } | { state: "failed"; detail: string };
+export type JobState = { state: "running" } | FinishedJob;
 
 type FalJob = { fal_endpoint: string; fal_request_id: string; kind: "image" | "video" };
 
@@ -72,8 +72,7 @@ export async function checkJob(job: FalJob): Promise<JobState> {
     if (error) return { state: "failed", detail: error };
 
     const { data } = await client().queue.result(job.fal_endpoint, options);
-    const url = findResultUrl(job.kind, data);
-    return url ? { state: "succeeded", url } : { state: "failed", detail: "fal returned no usable file" };
+    return readResult(job.kind, data) ?? { state: "failed", detail: "fal returned no usable file" };
   } catch (error) {
     // A 404 or 422 is an answer: the job doesn't exist or didn't work.
     if (error instanceof ApiError && [400, 404, 422].includes(error.status)) {

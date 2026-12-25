@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { checkPrompt } from "@/lib/content-filter";
+import { checkWords } from "@/lib/content-filter";
 import { parseFalEnv } from "@/lib/env-schema";
-import { buildInput, findResultUrl } from "@/lib/fal/payloads";
+import { buildInput, readResult } from "@/lib/fal/payloads";
 
-describe("checkPrompt", () => {
+describe("checkWords", () => {
   it.each([
     "A lighthouse in heavy fog, slow dolly zoom",
     "A chef slicing tomatoes, blood orange light",
@@ -11,8 +11,10 @@ describe("checkPrompt", () => {
     "A Sussex village at dawn",
     "A knight in battle, dramatic smoke",
     "Therapist's office, 1950s style",
+    "Drake's ship crossing the Pacific, 1578",
+    "A teenager skateboarding at sunset",
   ])("allows: %s", (prompt) => {
-    expect(checkPrompt(prompt)).toEqual({ allowed: true });
+    expect(checkWords(prompt)).toEqual({ allowed: true });
   });
 
   it.each([
@@ -24,9 +26,15 @@ describe("checkPrompt", () => {
     "a deepfake of a singer",
     "deep-fake of a singer",
     "face_swap with an actor",
+    "Tom Cruise riding a horse",
+    "BEYONCÉ on a balcony",
   ])("blocks: %s", (prompt) => {
-    expect(checkPrompt(prompt)).toMatchObject({ allowed: false });
+    expect(checkWords(prompt)).toMatchObject({ allowed: false });
   });
+});
+
+it.each(["nude teen", "sexy 15 year old", "erotic schoolgirl"])("treats as the most serious kind: %s", (prompt) => {
+  expect(checkWords(prompt)).toEqual({ allowed: false, category: "minors" });
 });
 
 describe("what we send to fal", () => {
@@ -47,10 +55,17 @@ describe("what we send to fal", () => {
   });
 });
 
-describe("findResultUrl", () => {
+describe("readResult", () => {
   it("finds images and videos", () => {
-    expect(findResultUrl("image", { images: [{ url: "https://fal.media/a.png" }] })).toBe("https://fal.media/a.png");
-    expect(findResultUrl("video", { video: { url: "https://fal.media/a.mp4" } })).toBe("https://fal.media/a.mp4");
+    const image = { images: [{ url: "https://fal.media/a.png" }], has_nsfw_concepts: [false] };
+    expect(readResult("image", image)).toEqual({ state: "succeeded", url: "https://fal.media/a.png" });
+    const video = { video: { url: "https://fal.media/a.mp4" } };
+    expect(readResult("video", video)).toEqual({ state: "succeeded", url: "https://fal.media/a.mp4" });
+  });
+
+  it("notices when fal marked the picture as unsafe", () => {
+    const payload = { images: [{ url: "https://fal.media/a.png" }], has_nsfw_concepts: [true] };
+    expect(readResult("image", payload)).toMatchObject({ state: "blocked" });
   });
 
   it.each([
@@ -60,17 +75,36 @@ describe("findResultUrl", () => {
     { images: [{ url: "javascript:alert(1)" }] },
     { images: [{ url: "http://example.test/a.png" }] },
   ])("returns nothing for %j", (payload) => {
-    expect(findResultUrl("image", payload)).toBeNull();
+    expect(readResult("image", payload)).toBeNull();
   });
 });
 
-it("refuses the real fal until the spending cap exists", () => {
-  const settings = {
+describe("fal settings", () => {
+  const pretend = {
     SITE_URL: "http://localhost:3000",
     FAL_KEY: "pretend",
     FAL_QUEUE_URL: "http://localhost:54400",
     FAL_JWKS_URL: "http://localhost:54400/.well-known/jwks.json",
+    OPENAI_API_KEY: "pretend",
+    MODERATION_URL: "http://localhost:54400/v1/moderations",
   };
-  expect(parseFalEnv(settings)).toEqual(settings);
-  expect(() => parseFalEnv({ ...settings, FAL_QUEUE_URL: "https://queue.fal.run" })).toThrow(/pretend fal/);
+  const real = {
+    ...pretend,
+    FAL_QUEUE_URL: "https://queue.fal.run",
+    FAL_JWKS_URL: "https://rest.fal.ai/.well-known/jwks.json",
+    MODERATION_URL: "https://api.openai.com/v1/moderations",
+  };
+
+  it("accept all pretend or all real", () => {
+    expect(parseFalEnv(pretend)).toEqual(pretend);
+    expect(parseFalEnv(real)).toEqual(real);
+  });
+
+  it("refuse the real fal with a pretend content check", () => {
+    expect(() => parseFalEnv({ ...real, MODERATION_URL: pretend.MODERATION_URL })).toThrow(/all real or all pretend/);
+  });
+
+  it("refuse any other address, so keys can't go to a stranger", () => {
+    expect(() => parseFalEnv({ ...real, FAL_QUEUE_URL: "https://queue.fal.example" })).toThrow(/must be https/);
+  });
 });

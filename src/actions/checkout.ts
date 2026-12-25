@@ -8,31 +8,47 @@ import { findPack, type Pack } from "@/lib/packs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { FormState } from "@/lib/validation";
 
+const refusals = {
+  account_suspended: "Your account is suspended, so you can't buy credits right now.",
+  new_account_limit: "New accounts can buy one CA$5 pack in their first week. After that, every pack is open to you.",
+};
+
 export async function buyPack(_previous: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
   const pack = findPack(formData.get("packId"));
   if (!pack) return { error: "Choose one of the packs on this page." };
 
+  const database = createAdminClient();
+  let paymentId: string | undefined;
   let checkoutUrl: string;
   try {
-    const { data: paymentId, error } = await createAdminClient().rpc("create_payment", {
-      p_user_id: user.id,
-      p_pack_id: pack.id,
-      p_amount_cents: pack.priceCents,
-      p_credits: pack.credits,
-    });
+    const { data, error } = await database
+      .rpc("create_payment", {
+        p_user_id: user.id,
+        p_pack_id: pack.id,
+        p_amount_cents: pack.priceCents,
+        p_credits: pack.credits,
+      })
+      .single<{ answer: keyof typeof refusals | "ok"; payment_id: string; payment_created_at: string }>();
     if (error) throw new Error(error.message);
-    if (!paymentId) return { error: "Your account is suspended, so you can't buy credits right now." };
-    checkoutUrl = await createCheckout(paymentId, pack, user.email);
+    if (data.answer !== "ok") return { error: refusals[data.answer] };
+    paymentId = data.payment_id;
+    checkoutUrl = await createCheckout(paymentId, new Date(data.payment_created_at), pack, user.email);
   } catch (error) {
     console.error("Checkout could not start:", error);
+    if (paymentId) await database.rpc("abandon_payment", { p_payment_id: paymentId });
     return { error: "Checkout didn't open. You haven't been charged. Try again in a moment." };
   }
   // Outside the try block, because redirect() works by throwing.
   redirect(checkoutUrl);
 }
 
-async function createCheckout(paymentId: string, pack: Pack, email: string | undefined): Promise<string> {
+async function createCheckout(
+  paymentId: string,
+  createdAt: Date,
+  pack: Pack,
+  email: string | undefined,
+): Promise<string> {
   const { STRIPE_SECRET_KEY, SITE_URL } = checkoutEnv();
   const stripe = new Stripe(STRIPE_SECRET_KEY);
   const metadata = { payment_id: paymentId };
@@ -60,7 +76,8 @@ async function createCheckout(paymentId: string, pack: Pack, email: string | und
       adaptive_pricing: { enabled: false },
       metadata,
       payment_intent_data: { metadata },
-      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
+      // Counted from when the order was made, so asking again gives the same checkout.
+      expires_at: Math.floor(createdAt.getTime() / 1000) + 23 * 60 * 60,
       success_url: `${SITE_URL}/credits?payment=${paymentId}`,
       cancel_url: `${SITE_URL}/credits/buy`,
     },

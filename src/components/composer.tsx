@@ -8,8 +8,17 @@ import type { FormState } from "@/lib/validation";
 
 const shapeNames: Record<string, string> = { "16:9": "Wide", "1:1": "Square", "9:16": "Tall" };
 
+type ComposerProps = {
+  models: StudioModel[];
+  balance: number;
+  /** True while new takes are stopped for everyone. */
+  isPaused: boolean;
+  /** The model this user can still try once for free. */
+  freeModelId: string | null;
+};
+
 /** Where a take is described. The price on the button is the price charged, or nothing happens. */
-export function Composer({ models, balance }: { models: StudioModel[]; balance: number }) {
+export function Composer({ models, balance, isPaused, freeModelId }: ComposerProps) {
   const [prompt, setPrompt] = useState("");
   const [modelId, setModelId] = useState(models[0]?.id);
   const [wantedSeconds, setSeconds] = useState<number | null>(null);
@@ -35,7 +44,9 @@ export function Composer({ models, balance }: { models: StudioModel[]; balance: 
   const option = model.options.find(({ seconds }) => seconds === wantedSeconds) ?? model.options[0]!;
   const shape = model.aspectRatios.includes(wantedShape) ? wantedShape : model.aspectRatios[0]!;
   const price = `${option.credits} ${option.credits === 1 ? "credit" : "credits"}`;
-  const isShort = balance < option.credits;
+  const isFree = balance < option.credits && model.id === freeModelId;
+  const isShort = balance < option.credits && !isFree;
+  const freeModel = models.find(({ id }) => id === freeModelId);
 
   return (
     <form action={action} className="mt-10 grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)]">
@@ -97,10 +108,16 @@ export function Composer({ models, balance }: { models: StudioModel[]; balance: 
 
         <input type="hidden" name="expectedCredits" value={option.credits} />
         <div className="flex flex-col gap-3">
-          {isShort ? (
+          {isPaused ? (
+            <p role="status" className="rounded-[9px] border border-edge bg-seat px-5 py-4 leading-relaxed">
+              <span className="font-semibold">New takes are paused right now.</span>{" "}
+              <span className="text-dim">Your credits are safe, and takes already running will finish.</span>
+            </p>
+          ) : isShort ? (
             <>
               <p className="leading-snug">
                 This take costs {price}. You have {balance}.
+                {freeModel && ` Your first take with ${freeModel.name} is free.`}
               </p>
               <Link href="/credits/buy" className="button-primary">
                 Buy credits
@@ -108,11 +125,13 @@ export function Composer({ models, balance }: { models: StudioModel[]; balance: 
             </>
           ) : (
             <button disabled={isPending} className="button-primary">
-              {isPending ? "Sending…" : `Generate for ${price}`}
+              {isPending ? "Sending…" : isFree ? "Make your free take" : `Generate for ${price}`}
             </button>
           )}
           <p aria-live="polite" className={`min-h-[1.4em] leading-snug ${state.error ? "text-alert" : "text-dim"}`}>
-            {state.error ?? state.notice ?? "If a take fails, its credits come straight back."}
+            {state.error ??
+              state.notice ??
+              (isFree ? "Your first take is on us." : "If a take fails, its credits come straight back.")}
           </p>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { findResultUrl } from "@/lib/fal/payloads";
+import { readResult } from "@/lib/fal/payloads";
 import { isSignedByFal } from "@/lib/fal/signature";
 import { applyReport, findJobForWebhook, type FalReport } from "@/lib/generation-flow";
 
@@ -35,13 +35,10 @@ export async function POST(request: Request) {
       return Response.json({ error: "Unknown job" }, { status: 404 });
     }
 
-    let result: FalReport["result"];
-    if (status === "ERROR") {
-      result = { state: "failed", detail: error ?? "fal reported an error" };
-    } else {
-      const url = findResultUrl(job.kind, payload);
-      result = url ? { state: "succeeded", url } : null;
-    }
+    const result: FalReport["result"] =
+      status === "ERROR"
+        ? { state: "failed", detail: error ?? "fal reported an error" }
+        : readResult(job.kind, payload);
     return Response.json({ result: await applyReport(job, { requestId, result }) });
   } catch (error) {
     console.error("fal webhook failed:", error);

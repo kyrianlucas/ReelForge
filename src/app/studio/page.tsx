@@ -6,6 +6,7 @@ import { StudioHeader } from "@/components/studio-header";
 import { Takes } from "@/components/takes";
 import { requireUser } from "@/lib/auth";
 import { getMyCredits } from "@/lib/credits";
+import { getMyStatus } from "@/lib/status";
 import { getMyTakes, getStudioModels } from "@/lib/studio";
 import { createClient } from "@/lib/supabase/server";
 
@@ -14,11 +15,12 @@ export const metadata: Metadata = { title: "Studio" };
 export default async function StudioPage() {
   const user = await requireUser();
   const supabase = await createClient();
-  const [{ data: profile, error }, models, takes, { balance }] = await Promise.all([
+  const [{ data: profile, error }, models, takes, { balance }, { isPaused, freeModelId }] = await Promise.all([
     supabase.from("profiles").select("display_name").eq("id", user.id).single(),
     getStudioModels(),
     getMyTakes(),
     getMyCredits(),
+    getMyStatus(),
   ]);
   if (error) throw new Error(`Could not load the profile: ${error.message}`);
 
@@ -31,7 +33,7 @@ export default async function StudioPage() {
           {profile.display_name ? `Ready when you are, ${profile.display_name}` : "Your studio is ready"}
         </h1>
 
-        <Composer models={models} balance={balance} />
+        <Composer models={models} balance={balance} isPaused={isPaused} freeModelId={freeModelId} />
         <Takes takes={takes} models={models} />
 
         <section className="mt-14 grid gap-8 border-t border-seam pt-10 md:grid-cols-[1fr_minmax(0,440px)]">

@@ -37,12 +37,23 @@ export function buildInput(modelId: string, job: Job): Record<string, unknown> {
   return build(job);
 }
 
-/** Finds the finished file in fal's answer, or null if there isn't a usable one. */
-export function findResultUrl(kind: "image" | "video", payload: unknown): string | null {
-  const answer = payload as { images?: { url?: unknown }[]; video?: { url?: unknown } } | null | undefined;
+export type FinishedJob =
+  | { state: "succeeded"; url: string }
+  | { state: "failed"; detail: string }
+  /** fal's own safety checker marked the picture. */
+  | { state: "blocked"; detail: string };
+
+type Payload = { images?: { url?: unknown }[]; video?: { url?: unknown }; has_nsfw_concepts?: unknown[] };
+
+/** Reads fal's answer. Returns null if there is no usable file in it. */
+export function readResult(kind: "image" | "video", payload: unknown): FinishedJob | null {
+  const answer = payload as Payload | null | undefined;
+  if (answer?.has_nsfw_concepts?.includes(true)) return { state: "blocked", detail: "Marked by fal's safety checker" };
+
   const url = kind === "image" ? answer?.images?.[0]?.url : answer?.video?.url;
   if (typeof url !== "string" || !URL.canParse(url)) return null;
   const { protocol, hostname } = new URL(url);
   // Plain http is only for the pretend fal on this computer.
-  return protocol === "https:" || (protocol === "http:" && hostname === "localhost") ? url : null;
+  const isSafe = protocol === "https:" || (protocol === "http:" && hostname === "localhost");
+  return isSafe ? { state: "succeeded", url } : null;
 }

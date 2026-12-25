@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { POST as stuckJobs } from "@/app/api/jobs/stuck/route";
+import { POST as stuckJobs } from "@/app/api/jobs/run/route";
 import { POST as falWebhook } from "@/app/api/webhooks/fal/route";
 import { startGeneration, type NewGeneration } from "@/lib/generation-flow";
 import { startFakeFal } from "../../scripts/fake-fal";
@@ -29,6 +29,11 @@ beforeAll(async () => {
   vi.stubEnv("FAL_KEY", "pretend");
   vi.stubEnv("FAL_QUEUE_URL", fal.url);
   vi.stubEnv("FAL_JWKS_URL", `${fal.url}/.well-known/jwks.json`);
+  vi.stubEnv("OPENAI_API_KEY", "pretend");
+  vi.stubEnv("MODERATION_URL", `${fal.url}/v1/moderations`);
+  vi.stubEnv("SMTP_URL", "smtp://127.0.0.1:54325");
+  vi.stubEnv("ALERT_FROM", "ReelForge <alerts@example.test>");
+  vi.stubEnv("OWNER_EMAIL", "owner@example.test");
   vi.stubEnv("CRON_SECRET", CRON_SECRET);
 });
 beforeEach(() => {
@@ -79,7 +84,7 @@ const makeOld = (id: string, minutes: number) =>
 
 async function checkStuckJobs(password = CRON_SECRET) {
   const response = await stuckJobs(
-    new Request("http://localhost/api/jobs/stuck", { method: "POST", headers: { authorization: `Bearer ${password}` } }),
+    new Request("http://localhost/api/jobs/run", { method: "POST", headers: { authorization: `Bearer ${password}` } }),
   );
   return { status: response.status, settled: (await response.json()).settled as Record<string, string> };
 }

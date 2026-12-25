@@ -2,15 +2,19 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { buyPack } from "@/actions/checkout";
 import { Form } from "@/components/form";
+import { LocalDate } from "@/components/local-date";
 import { StudioHeader } from "@/components/studio-header";
 import { requireUser } from "@/lib/auth";
 import { formatCredits } from "@/lib/credits";
 import { formatPrice, packs } from "@/lib/packs";
+import { getMyStatus, hasPaidBefore } from "@/lib/status";
 
 export const metadata: Metadata = { title: "Buy credits" };
 
 export default async function BuyCreditsPage() {
   await requireUser();
+  const [{ limitedUntil, maxPackCents }, hasPaid] = await Promise.all([getMyStatus(), hasPaidBefore()]);
+  const isOpen = (priceCents: number) => !limitedUntil || (!hasPaid && priceCents <= maxPackCents);
 
   return (
     <>
@@ -20,6 +24,15 @@ export default async function BuyCreditsPage() {
         <p className="mt-5 max-w-[52ch] text-[1.1rem] leading-relaxed text-dim">
           One credit is worth one cent. Pay once, with no subscription.
         </p>
+
+        {limitedUntil && (
+          <p className="mt-4 max-w-[62ch] leading-relaxed">
+            {hasPaid
+              ? "You already have the pack for your first week."
+              : `New accounts can buy one ${formatPrice(maxPackCents)} pack in their first week.`}{" "}
+            <span className="text-dim">This protects everyone from stolen cards.</span>
+          </p>
+        )}
 
         {/* One strip of film, cut into three lengths. */}
         <ul className="film film-x mt-10 flex-col overflow-hidden rounded-[10px] lg:flex-row">
@@ -36,12 +49,18 @@ export default async function BuyCreditsPage() {
                 </p>
                 <p className="mt-2 text-dim">credits</p>
               </div>
-              <Form
-                action={buyPack}
-                submit={`Pay ${formatPrice(pack.priceCents)}`}
-                pending="Opening checkout…"
-                hidden={{ packId: pack.id }}
-              />
+              {isOpen(pack.priceCents) ? (
+                <Form
+                  action={buyPack}
+                  submit={`Pay ${formatPrice(pack.priceCents)}`}
+                  pending="Opening checkout…"
+                  hidden={{ packId: pack.id }}
+                />
+              ) : (
+                <p className="leading-relaxed text-dim">
+                  {formatPrice(pack.priceCents)}, opens <LocalDate iso={limitedUntil!} />
+                </p>
+              )}
             </li>
           ))}
         </ul>

@@ -5,6 +5,7 @@ const failures: Record<NonNullable<Take["failure"]>, string> = {
   rejected: "The model refused this take",
   failed: "This take didn't work out",
   timed_out: "This take ran out of time",
+  blocked: "Our safety check stopped this take",
 };
 
 /** The user's generations as a contact sheet: frames on a sheet of film. */

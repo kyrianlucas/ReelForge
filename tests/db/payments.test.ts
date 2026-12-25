@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import Stripe from "stripe";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/webhooks/stripe/route";
-import { actAs, call, createUser, credits, deleteTestUsers, inRollback, pool } from "./helpers";
+import { actAs, call, createUser, credits, deleteTestUsers, inRollback, pool, type Db } from "./helpers";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 
@@ -30,10 +30,13 @@ async function send(type: string, object: object, options: SendOptions = {}) {
   return { status: response.status, result: (await response.json()).result as string | undefined };
 }
 
+const order = async (db: Db, user: string) =>
+  (await db.query("select * from public.create_payment($1, 'short', 500, 500)", [user])).rows[0];
+
 /** A user who has opened checkout for a CA$5 pack (500 credits) but hasn't paid. */
 async function checkout() {
   const user = await createUser(pool);
-  const paymentId = await call(pool, "create_payment", user, "short", 500, 500);
+  const { payment_id: paymentId } = await order(pool, user);
   const intent = `pi_${randomUUID()}`;
   users.push(user);
   intents.push(intent);
@@ -211,7 +214,7 @@ describe("a dispute", () => {
     await send("charge.dispute.created", dispute(intent, "needs_response"));
     expect(await balance(user)).toBe(0);
     expect(await accountStatus(user)).toBe("suspended");
-    expect(await call(pool, "create_payment", user, "short", 500, 500)).toBeNull();
+    expect((await order(pool, user)).answer).toBe("account_suspended");
     expect(await call(pool, "reserve_credits", user, randomUUID(), 1)).toBe("account_suspended");
   });
 
@@ -260,8 +263,8 @@ describe("from the browser", () => {
   it("a user sees only their own payments", async () => {
     await inRollback(async (db) => {
       const [ada, bob] = [await createUser(db), await createUser(db)];
-      const mine = await call(db, "create_payment", ada, "short", 500, 500);
-      await call(db, "create_payment", bob, "short", 500, 500);
+      const { payment_id: mine } = await order(db, ada);
+      await order(db, bob);
       await actAs(db, ada);
       const { rows } = await db.query("select id from public.payments");
       expect(rows).toEqual([{ id: mine }]);
