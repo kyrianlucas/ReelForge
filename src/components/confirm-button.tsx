@@ -6,15 +6,17 @@ import type { FormState } from "@/lib/validation";
 type ConfirmButtonProps = {
   action: (previous: FormState, formData: FormData) => Promise<FormState>;
   label: string;
-  /** What the button says once it has been pressed, so one slip can't change anything. */
-  confirm: string;
+  /** What the button says once it has been pressed, so one slip can't change anything.
+   *  Leave it out for a button that acts at once. */
+  confirm?: string;
   hidden: Record<string, string>;
   className?: string;
 };
 
 /** A button for changes that matter: press once to arm it, press again to do it. */
 export function ConfirmButton({ action, label, confirm, hidden, className = "button-line" }: ConfirmButtonProps) {
-  const [isArmed, setArmed] = useState(false);
+  const [isPressed, setArmed] = useState(false);
+  const isArmed = isPressed || !confirm;
   const [state, formAction, isPending] = useActionState(async (previous: FormState, formData: FormData) => {
     const answer = await action(previous, formData);
     setArmed(false);
@@ -32,14 +34,14 @@ export function ConfirmButton({ action, label, confirm, hidden, className = "but
         type={isArmed ? "submit" : "button"}
         // A new key, so the browser doesn't treat the first press as a submit.
         key={isArmed ? "confirm" : "ask"}
-        autoFocus={isArmed}
+        autoFocus={isPressed}
         disabled={isPending}
         onClick={isArmed ? undefined : () => setArmed(true)}
         className={className}
       >
-        {isPending ? "Working\u2026" : isArmed ? confirm : label}
+        {isPending ? "Working\u2026" : isPressed ? confirm : label}
       </button>
-      {isArmed && !isPending && (
+      {isPressed && !isPending && (
         <button type="button" onClick={() => setArmed(false)} className="button-quiet ml-1 text-dim">
           Cancel
         </button>

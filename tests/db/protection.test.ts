@@ -425,7 +425,7 @@ describe("uploads", () => {
   });
 
   it.each<[string, () => Promise<Uint8Array> | Uint8Array, string]>([
-    ["a file over 10 MB", () => new Uint8Array(10 * 1024 * 1024 + 1), "too_big"],
+    ["a file over 4 MB", () => new Uint8Array(4 * 1024 * 1024 + 1), "too_big"],
     ["a web page pretending to be a picture", () => Buffer.from("<html><script>alert(1)</script></html>"), "wrong_type"],
     ["an SVG, which can contain code", () => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500"/>'), "wrong_type"],
     ["a GIF", () => picture(400, 400).gif().toBuffer(), "wrong_type"],

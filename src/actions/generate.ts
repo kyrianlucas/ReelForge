@@ -18,6 +18,8 @@ const answers: Record<StartAnswer, FormState> = {
   refused: { error: "The model refused this take. Your credits are back in your balance." },
   paused: { error: "ReelForge is taking a short break from new takes. Your credits are safe. Try again later." },
   too_fast: { error: "That's a lot of takes at once. Wait a minute, then try again." },
+  picture_gone: { error: "That picture is no longer available. Add it again." },
+  half_refused: { notice: "One model refused this shot, and its credits are back. The other take is on its way." },
   daily_limit: { error: "You've reached today's limit for new takes. Try again tomorrow." },
 };
 
@@ -27,8 +29,14 @@ export async function generate(_previous: FormState, formData: FormData): Promis
   if (!parsed.success) return { error: parsed.error.issues[0]!.message };
 
   try {
-    const { requestId, ...job } = parsed.data;
-    const { answer, blocked } = await requestGeneration({ ...job, id: requestId, userId: user.id });
+    const { requestId, rivalId, rivalModelId, rivalCredits, ...job } = parsed.data;
+    const isComparison = rivalId !== undefined && rivalModelId !== undefined && rivalCredits !== undefined;
+    const { answer, blocked } = await requestGeneration({
+      ...job,
+      id: requestId,
+      userId: user.id,
+      rival: isComparison ? { id: rivalId, modelId: rivalModelId, expectedCredits: rivalCredits } : null,
+    });
     if (blocked || answer === "paused") {
       // There may be news for the owner. If this fails, the timer sends it.
       after(() => sendAlerts().catch((error) => console.error("Alerts were not sent:", error)));
@@ -40,5 +48,6 @@ export async function generate(_previous: FormState, formData: FormData): Promis
     return { error: "Something went wrong on our side. If credits were held, they return to you automatically." };
   } finally {
     revalidatePath("/studio");
+    revalidatePath("/gallery");
   }
 }

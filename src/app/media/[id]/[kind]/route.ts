@@ -2,7 +2,7 @@ import { z } from "zod";
 import { LINK_SECONDS, linkTo } from "@/lib/storage";
 import { createClient } from "@/lib/supabase/server";
 
-const paramsSchema = z.object({ id: z.uuid(), kind: z.enum(["preview", "file", "download"]) });
+const paramsSchema = z.object({ id: z.uuid(), kind: z.enum(["preview", "file", "download", "source"]) });
 const notFound = () => new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
 
 /**
@@ -18,6 +18,23 @@ export async function GET(_request: Request, { params }: RouteContext<"/media/[i
 
   // Row Level Security only finds the visitor's own takes, and nothing when signed out.
   const supabase = await createClient();
+  // Our caching headers, for both kinds of file below.
+  // Vary: someone else signing in on this browser does not get the remembered answer.
+  const sendTo = (link: string, cache = `private, max-age=${LINK_SECONDS - 600}`) =>
+    new Response(null, { status: 307, headers: { Location: link, "Cache-Control": cache, Vary: "Cookie" } });
+
+  // A picture the visitor uploaded.
+  if (kind === "source") {
+    const { data: upload } = await supabase
+      .from("uploads")
+      .select("path")
+      .eq("id", id)
+      .not("path", "is", null)
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle<{ path: string }>();
+    return upload ? sendTo(await linkTo(upload.path)) : notFound();
+  }
+
   const { data: take } = await supabase
     .from("generations")
     .select("file_path, preview_path, expires_at")
@@ -28,12 +45,6 @@ export async function GET(_request: Request, { params }: RouteContext<"/media/[i
   if (!take) return notFound();
 
   const extension = take.file_path.split(".").pop();
-  const link =
-    kind === "download"
-      ? await linkTo(take.file_path, `reelforge-${id.slice(0, 8)}.${extension}`)
-      : await linkTo(kind === "preview" ? take.preview_path : take.file_path);
-
-  const cache = kind === "download" ? "no-store" : `private, max-age=${LINK_SECONDS - 600}`;
-  // Vary: someone else signing in on this browser doesn't get the remembered answer.
-  return new Response(null, { status: 307, headers: { Location: link, "Cache-Control": cache, Vary: "Cookie" } });
+  if (kind === "download") return sendTo(await linkTo(take.file_path, `reelforge-${id.slice(0, 8)}.${extension}`), "no-store");
+  return sendTo(await linkTo(kind === "preview" ? take.preview_path : take.file_path));
 }

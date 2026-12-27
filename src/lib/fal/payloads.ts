@@ -1,4 +1,10 @@
-type Job = { prompt: string; seconds: number | null; aspectRatio: string };
+type Job = {
+  prompt: string;
+  seconds: number | null;
+  /** "auto" when the video starts from a picture, and so has its shape. */
+  aspectRatio: string;
+  pictureUrl?: string;
+};
 
 // Every size stays under one megapixel, because fal rounds up when it bills images.
 const imageSizes: Record<string, { width: number; height: number }> = {
@@ -17,16 +23,18 @@ const image = ({ prompt, aspectRatio }: Job) => ({
 const inputs: Record<string, (job: Job) => Record<string, unknown>> = {
   "flux-schnell": (job) => ({ ...image(job), num_images: 1 }),
   "flux-2-pro": image,
-  "seedance-fast": ({ prompt, seconds, aspectRatio }) => ({
+  "seedance-fast": ({ prompt, seconds, aspectRatio, pictureUrl }) => ({
     prompt,
+    ...(pictureUrl && { image_url: pictureUrl }),
     aspect_ratio: aspectRatio,
     resolution: "720p", // the price in the table is for 720p
     duration: String(seconds),
     enable_safety_checker: true,
   }),
-  "kling-turbo": ({ prompt, seconds, aspectRatio }) => ({
+  "kling-turbo": ({ prompt, seconds, aspectRatio, pictureUrl }) => ({
     prompt,
-    aspect_ratio: aspectRatio,
+    // Kling has no shape setting when it starts from a picture.
+    ...(pictureUrl ? { image_url: pictureUrl } : { aspect_ratio: aspectRatio }),
     duration: String(seconds),
   }),
 };

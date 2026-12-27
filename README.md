@@ -2,7 +2,7 @@
 
 An AI image and video studio. ReelForge doesn't train models; it runs existing ones through fal.ai, and it is built so that money can't leak: every credit is accounted for before anything is generated.
 
-**Status: Phase 7 of 9, Admin dashboard.** Accounts, credits, Stripe payments (test mode), the generation flow, spending limits, content checks, private storage and the owner's dashboard work, using a pretend fal.ai and a pretend content check.
+**Status: Phase 8 of 9, Creative tools.** Images, videos, animated pictures, presets, side-by-side comparison, the gallery, credits, Stripe payments (test mode), spending limits, content checks and the owner's dashboard work, using a pretend fal.ai and a pretend content check.
 
 ## Run it on your computer
 
@@ -30,8 +30,8 @@ Stop the database with `npm run db:stop`. Your local data is kept.
 |---|---|
 | `npm run lint` | Common mistakes |
 | `npm run typecheck` | TypeScript types |
-| `npm run test:unit` | Form rules, settings, credit history, checkout and the content filter |
-| `npm run test:db` | Credits, payments, generation, limits, content checks, uploads, file storage, the admin dashboard, race conditions, database security and email verification (needs the database running) |
+| `npm run test:unit` | Form rules, settings, credit history, checkout, prompt presets and the content filter |
+| `npm run test:db` | Credits, payments, generation, limits, content checks, uploads, animated pictures, comparisons, the gallery, file storage, the admin dashboard, race conditions, database security and email verification (needs the database running) |
 
 GitHub runs all of these on every push.
 
@@ -90,6 +90,7 @@ The pretend fal.ai costs nothing and fails on command. Put one of these in a pro
 |---|---|
 | `[fail]` | The job fails |
 | `[refuse]` | The job is refused straight away |
+| `[refuse-kling]` | Only Kling refuses the job, to try half a comparison |
 | `[lost]` | The job is accepted, but the answer never reaches us |
 | `[busy]` | Server error, no job is created |
 | `[silent]` | The job finishes, but no webhook is sent |
@@ -104,6 +105,13 @@ The pretend fal.ai costs nothing and fails on command. Put one of these in a pro
 
 Settle stuck jobs and send waiting alerts by hand with `npm run jobs:run`.
 
+## Creative tools
+
+- **Animate a picture:** from an upload, or from an image in the gallery. fal gets a private link to it that works for an hour. The price is the same as without a picture, and the video follows the picture's shape.
+- **Presets:** each one adds words to the prompt, where the user can see and change them. They live in `src/lib/presets.ts`.
+- **Compare side by side:** the same shot with two models. The database reserves the credits for both or for neither. After that they are two normal takes, so if one fails, only its credits come back.
+- **Delete:** the files are removed at once. The record stays, because it explains the credits, and because deleting must not make room under the limits. It isn't a refund.
+
 ## Protection
 
 Every limit is checked inside the database, in the same step that reserves the credits. The numbers are in the `app_settings` table.
@@ -114,6 +122,7 @@ Every limit is checked inside the database, in the same step that reserves the c
 | Kill switch | Off | Generation stops until you turn it off |
 | Takes per user | 3 a minute, 50 in 24 hours | The user is asked to wait |
 | New accounts | One CA$5 pack in the first 7 days | Bigger packs show when they open |
+| Uploaded pictures | 6 a minute, 50 in 24 hours | The user is asked to wait |
 | Free take | One FLUX schnell picture | Only after the email address is confirmed |
 
 Running and failed jobs count towards the cap, because fal may bill them. The cap uses our own cost estimates, so also keep only a small prepaid balance at fal, with auto top-up off.
@@ -127,7 +136,7 @@ What the checks can't do:
 - They only know the public figures listed in `src/lib/public-figures.ts`, and can't recognise a real person's face.
 - For videos they look at one picture per second, so something shorter can slip through. Sound isn't checked.
 
-**Uploads** (used from Phase 8) must be real JPEG, PNG or WebP pictures of up to 10 MB. They are redrawn, which removes hidden data such as GPS location, and then checked.
+**Uploads** must be real JPEG, PNG or WebP pictures. The browser shrinks them first, and the server accepts up to 4 MB. They are redrawn, which removes hidden data such as GPS location, and then checked. They can be used for 24 hours and are deleted soon after.
 
 ## Storage
 

@@ -5,6 +5,7 @@
  *
  *   [fail]    the job fails
  *   [refuse]  the job is refused straight away
+ *   [refuse-kling]  only Kling refuses the job, to try half a comparison
  *   [lost]    the job is accepted, but the answer never reaches us
  *   [busy]    the server errors and no job is created
  *   [silent]  the job finishes, but no webhook is sent
@@ -39,6 +40,7 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
   const jobs = new Map<string, Job>();
   const cancelled: string[] = [];
   let submissions = 0;
+  const inputs: { endpoint: string; input: Record<string, unknown> }[] = [];
   const moderation = { checked: 0, isDown: false, flagImages: false };
   const files = { downloads: 0, areDown: false };
 
@@ -125,8 +127,15 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
 
     // A new job.
     submissions++;
-    const { prompt, image_size: size, aspect_ratio: ratio } = JSON.parse(await readBody(request));
+    const input = JSON.parse(await readBody(request));
+    const { prompt, image_size: size, aspect_ratio: ratio } = input;
+    inputs.push({ endpoint: url.pathname.slice(1), input });
     if (prompt.includes("[refuse]")) return send(422, { detail: "Refused, as requested" });
+    // Like the real one, it needs to be able to open the starting picture.
+    if (url.pathname.endsWith("/image-to-video") && !(await canOpen(input.image_url))) {
+      return send(422, { detail: "The picture could not be opened" });
+    }
+    if (prompt.includes("[refuse-kling]") && url.pathname.includes("kling")) return send(422, { detail: "Refused" });
     if (prompt.includes("[busy]")) return send(503, { detail: "Busy, as requested" });
 
     const id = randomUUID();
@@ -155,10 +164,14 @@ export async function startFakeFal({ port = 0, delayMs = 0, deliver = fetch }: O
     moderation,
     files,
     signedRequest,
+    inputs,
     submissions: () => submissions,
     close: () => new Promise((resolve) => server.close(resolve)),
   };
 }
+
+const canOpen = (link: unknown) =>
+  typeof link === "string" && fetch(link).then((answer) => answer.ok && answer.headers.get("content-type") === "image/jpeg", () => false);
 
 async function readBody(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];

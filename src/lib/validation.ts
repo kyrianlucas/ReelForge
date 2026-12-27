@@ -28,6 +28,11 @@ export const generationSchema = z.object({
   aspectRatio: z.string().max(10),
   seconds: z.coerce.number().int().positive().nullable().default(null),
   expectedCredits: z.coerce.number().int().positive(),
+  uploadId: z.uuid().nullable().default(null),
+  // The second model of a comparison. All three, or none.
+  rivalId: z.uuid().optional(),
+  rivalModelId: z.string().max(100).optional(),
+  rivalCredits: z.coerce.number().int().positive().optional(),
 });
 
 export type FormState = {

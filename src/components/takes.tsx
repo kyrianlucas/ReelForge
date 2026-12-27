@@ -1,4 +1,8 @@
+import type { ReactNode } from "react";
+import { animateTake, deleteTake } from "@/actions/takes";
 import type { StudioModel, Take } from "@/lib/studio";
+import { ConfirmButton } from "./confirm-button";
+import { PlayBoth } from "./play-both";
 import { TakesRefresher } from "./takes-refresher";
 
 const failures: Record<NonNullable<Take["failure"]>, string> = {
@@ -8,51 +12,82 @@ const failures: Record<NonNullable<Take["failure"]>, string> = {
   blocked: "Our safety check stopped this take",
 };
 
-/** The user's generations as a contact sheet: frames on a sheet of film. */
-export function Takes({ takes, models }: { takes: Take[]; models: StudioModel[] }) {
+type TakesProps = { takes: Take[]; models: StudioModel[]; emptyTitle: string; emptyText: string };
+
+/** Generations as a contact sheet: frames on a sheet of film. A comparison is one wide frame. */
+export function Takes({ takes, models, emptyTitle, emptyText }: TakesProps) {
   const open = takes.filter(({ status }) => status === "queued" || status === "running");
+  const frames = [...Map.groupBy(takes, (take) => take.comparison_id ?? take.id).values()];
+  const nameOf = (take: Take) => models.find(({ id }) => id === take.model_id)?.name ?? take.model_id;
 
   return (
-    <section aria-label="Your reel" className="film film-x mt-12 overflow-hidden rounded-[10px]">
+    <section aria-label="Your takes" className="film film-x mt-12 overflow-hidden rounded-[10px]">
       {open.length > 0 && <TakesRefresher key={open.map(({ id }) => id).join()} />}
       {takes.length === 0 ? (
         <div className="grid min-h-[260px] flex-1 place-items-center rounded-[5px] bg-seat px-6 py-14 text-center">
           <div>
-            <p className="text-[1.35rem] font-semibold text-balance">Your first take will appear here</p>
-            <p className="mx-auto mt-2 max-w-[44ch] leading-relaxed text-balance text-dim">
-              Describe a shot above, check the price, and press Generate.
-            </p>
+            <p className="text-[1.35rem] font-semibold text-balance">{emptyTitle}</p>
+            <p className="mx-auto mt-2 max-w-[44ch] leading-relaxed text-balance text-dim">{emptyText}</p>
           </div>
         </div>
       ) : (
-        <ul className="grid min-w-0 flex-1 gap-[10px] sm:grid-cols-2 lg:grid-cols-3">
-          {takes.map((take) => (
-            <Frame key={take.id} take={take} model={models.find(({ id }) => id === take.model_id)} />
-          ))}
+        <ul className="grid min-w-0 flex-1 grid-flow-dense gap-[10px] sm:grid-cols-2 lg:grid-cols-3">
+          {frames.map((pair) =>
+            pair.length === 2 ? (
+              <Comparison key={pair[0]!.id} pair={pair} nameOf={nameOf} />
+            ) : (
+              <li key={pair[0]!.id} className="flex min-w-0 flex-col overflow-hidden rounded-[5px] bg-seat">
+                <Frame take={pair[0]!} name={nameOf(pair[0]!)}>
+                  <p className="line-clamp-2 leading-snug break-words">{pair[0]!.prompt}</p>
+                </Frame>
+              </li>
+            ),
+          )}
         </ul>
       )}
     </section>
   );
 }
 
-function Frame({ take, model }: { take: Take; model: StudioModel | undefined }) {
+function Comparison({ pair, nameOf }: { pair: Take[]; nameOf: (take: Take) => string }) {
+  // The comparison is named after its first take, so the sides never swap.
+  const sides = pair.toSorted((a, b) => Number(b.id === b.comparison_id) - Number(a.id === a.comparison_id));
+  const canPlayBoth = sides.every(({ status, seconds, days_left: days }) => status === "succeeded" && seconds && days);
+  const frames = (
+    <div className="grid gap-px bg-black sm:grid-cols-2">
+      {sides.map((take) => (
+        <div key={take.id} className="flex min-w-0 flex-col bg-seat">
+          <Frame take={take} name={nameOf(take)} />
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <li className="min-w-0 overflow-hidden rounded-[5px] bg-seat sm:col-span-full">
+      <p className="m-4 line-clamp-2 leading-snug break-words">{sides[0]!.prompt}</p>
+      {canPlayBoth ? <PlayBoth>{frames}</PlayBoth> : frames}
+    </li>
+  );
+}
+
+function Frame({ take, name, children }: { take: Take; name: string; children?: ReactNode }) {
   const credits = `${take.credits} ${take.credits === 1 ? "credit" : "credits"}`;
-  const details = [model?.name ?? take.model_id, take.seconds && `${take.seconds} s`, take.aspect_ratio];
+  const shape = take.aspect_ratio === "auto" ? "from a picture" : take.aspect_ratio;
+  const details = [take.seconds && `${take.seconds} s`, shape, take.status === "succeeded" && credits];
 
   return (
-    <li className="flex min-w-0 flex-col overflow-hidden rounded-[5px] bg-seat">
+    <>
       <div className="relative grid aspect-video place-items-center bg-black/40">
         <Picture take={take} credits={credits} />
       </div>
-      <div className="p-4">
-        <p className="line-clamp-2 leading-snug break-words">{take.prompt}</p>
-        <p className="mt-2 text-[0.95rem] text-dim">
-          {details.filter(Boolean).join(", ")}
-          {take.status === "succeeded" && `, ${credits}`}
+      <div className="flex flex-1 flex-col p-4">
+        {children}
+        <p className="mt-2 mb-3 text-[0.95rem] text-dim">
+          <span className={children ? "" : "font-semibold text-screen"}>{name}</span>, {details.filter(Boolean).join(", ")}
         </p>
-        {take.days_left ? <Expiry id={take.id} daysLeft={take.days_left} /> : null}
+        <Actions take={take} />
       </div>
-    </li>
+    </>
   );
 }
 
@@ -102,16 +137,37 @@ function Picture({ take, credits }: { take: Take; credits: string }) {
 
 const WARN_DAYS = 7;
 
-/** How long the take is kept. Turns into a warning in the last week. */
-function Expiry({ id, daysLeft }: { id: string; daysLeft: number }) {
-  const isSoon = daysLeft <= WARN_DAYS;
-  const when = daysLeft === 1 ? "Deletes within a day" : `Deletes in ${daysLeft} days`;
+/** What can be done with a finished take, and how long it is kept. */
+function Actions({ take }: { take: Take }) {
+  if (take.status !== "succeeded" && take.status !== "failed") return null;
+  const days = take.days_left;
+  const isSoon = days !== null && days <= WARN_DAYS;
+  const link = "text-link inline-flex min-h-[40px] items-center";
+
   return (
-    <p className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-seam pt-3 text-[0.95rem]">
-      <span className={isSoon ? "font-medium text-alert" : "text-dim"}>{when}</span>
-      <a href={`/media/${id}/download`} className="text-link py-1">
-        {isSoon ? "Download now" : "Download"}
-      </a>
-    </p>
+    <div className="mt-auto border-t border-seam pt-2 text-[0.95rem]">
+      {days ? (
+        <p className={`pt-1 ${isSoon ? "font-medium text-alert" : "text-dim"}`}>
+          {days === 1 ? "Deletes itself within a day" : `Deletes itself in ${days} days`}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-x-5">
+        {days ? (
+          <a href={`/media/${take.id}/download`} className={link}>
+            {isSoon ? "Download now" : "Download"}
+          </a>
+        ) : null}
+        {days && !take.seconds ? (
+          <ConfirmButton action={animateTake} label="Animate" hidden={{ takeId: take.id }} className={link} />
+        ) : null}
+        <ConfirmButton
+          action={deleteTake}
+          label={days ? "Delete" : "Remove"}
+          confirm={days ? "Yes, delete it" : "Yes, remove it"}
+          hidden={{ takeId: take.id }}
+          className={link}
+        />
+      </div>
+    </div>
   );
 }

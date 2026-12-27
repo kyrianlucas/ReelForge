@@ -19,6 +19,20 @@ export async function saveFiles(userId: string, id: string, file: PreparedFile) 
   return { filePath, previewPath };
 }
 
+/** Saves an uploaded picture that has already been checked and redrawn. */
+export async function savePicture(userId: string, id: string, image: Buffer): Promise<string> {
+  const path = `${userId}/${id}/source.jpg`;
+  const { error } = await bucket().upload(path, image, { contentType: "image/jpeg" });
+  if (error) throw new Error(`Could not save picture ${id}: ${error.message}`);
+  return path;
+}
+
+export async function downloadFile(path: string): Promise<Buffer> {
+  const { data, error } = await bucket().download(path);
+  if (error) throw new Error(`Could not open a stored file: ${error.message}`);
+  return Buffer.from(await data.arrayBuffer());
+}
+
 /** Makes a private link that works for an hour. With a name, the browser downloads the file. */
 export async function linkTo(path: string, downloadName?: string): Promise<string> {
   const { data, error } = await bucket().createSignedUrl(path, LINK_SECONDS, { download: downloadName });
@@ -30,9 +44,13 @@ export async function linkTo(path: string, downloadName?: string): Promise<strin
 export async function deleteOldFiles(): Promise<number> {
   const { data, error } = await createAdminClient().rpc("get_files_to_delete");
   if (error) throw new Error(`get_files_to_delete: ${error.message}`);
-  const paths = (data as { path: string }[]).map(({ path }) => path);
+  return removeFiles((data as { path: string }[]).map(({ path }) => path));
+}
+
+/** Returns how many files were really deleted. */
+export async function removeFiles(paths: string[]): Promise<number> {
   if (paths.length === 0) return 0;
-  const removed = await bucket().remove(paths);
-  if (removed.error) throw new Error(`Could not delete old files: ${removed.error.message}`);
-  return removed.data.length;
+  const { data, error } = await bucket().remove(paths);
+  if (error) throw new Error(`Could not delete files: ${error.message}`);
+  return data.length;
 }

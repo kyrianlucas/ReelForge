@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { z } from "zod";
 import { updateDisplayName } from "@/actions/profile";
 import { Composer } from "@/components/composer";
 import { Form } from "@/components/form";
@@ -8,22 +9,25 @@ import { Takes } from "@/components/takes";
 import { isAdmin } from "@/lib/admin";
 import { requireUser } from "@/lib/auth";
 import { getMyCredits } from "@/lib/credits";
+import { findMyPicture } from "@/lib/pictures";
 import { getMyStatus } from "@/lib/status";
 import { getMyTakes, getStudioModels } from "@/lib/studio";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Studio" };
 
-export default async function StudioPage() {
+export default async function StudioPage({ searchParams }: PageProps<"/studio">) {
   const user = await requireUser();
+  const pictureId = z.uuid().safeParse((await searchParams).picture).data;
   const supabase = await createClient();
-  const [{ data: profile, error }, models, takes, { balance }, { isPaused, freeModelId }, showAdmin] = await Promise.all([
+  const [{ data: profile, error }, models, { takes }, { balance }, { isPaused, freeModelId }, showAdmin, picture] = await Promise.all([
     supabase.from("profiles").select("display_name").eq("id", user.id).single(),
     getStudioModels(),
-    getMyTakes(),
+    getMyTakes({ limit: 6 }),
     getMyCredits(),
     getMyStatus(),
     isAdmin(),
+    pictureId ? findMyPicture(pictureId) : null,
   ]);
   if (error) throw new Error(`Could not load the profile: ${error.message}`);
 
@@ -36,8 +40,25 @@ export default async function StudioPage() {
           {profile.display_name ? `Ready when you are, ${profile.display_name}` : "Your studio is ready"}
         </h1>
 
-        <Composer models={models} balance={balance} isPaused={isPaused} freeModelId={freeModelId} />
-        <Takes takes={takes} models={models} />
+        <Composer
+          key={picture}
+          models={models}
+          balance={balance}
+          isPaused={isPaused}
+          freeModelId={freeModelId}
+          startPictureId={picture}
+        />
+        <Takes
+          takes={takes}
+          models={models}
+          emptyTitle="Your first take will appear here"
+          emptyText="Describe a shot above, check the price, and press Generate."
+        />
+        {takes.length > 0 && (
+          <Link href="/gallery" className="button-line mt-6">
+            See everything in your gallery
+          </Link>
+        )}
 
         <section className="mt-14 grid gap-8 border-t border-seam pt-10 md:grid-cols-[1fr_minmax(0,440px)]">
           <div className="min-w-0">

@@ -128,7 +128,9 @@
   .choice:hover {
     background: var(--color-panel);
   }
-  .choice:has(:checked) {
+  .choice:has(:checked),
+  .choice[aria-pressed="true"],
+  .choice[aria-current="page"] {
     background: var(--color-screen);
     color: var(--color-ember);
     --color-dim: #4d5a50;
@@ -136,6 +138,147 @@
   .choice:has(:focus-visible) {
     outline: 2px solid var(--color-tungsten);
     outline-offset: -4px;
+  }
+
+  .drop-zone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 260px;
+    padding: 24px;
+    border: 1px dashed var(--color-edge);
+    border-radius: 9px;
+    text-align: center;
+    cursor: pointer;
+    transition: background-color 150ms;
+  }
+  .drop-zone:hover {
+    background-color: var(--color-panel);
+  }
+  .drop-zone:has(:focus-visible) {
+    outline: 2px solid var(--color-tungsten);
+    outline-offset: 3px;
+  }
+
+  /* ---- Presets: a small scene that acts out the effect ---- */
+  .preset {
+    --sky: #1d3a3d;
+    --sun: #ffd9a0;
+    --far: #3f6a66;
+    --near: #0a1512;
+    --time: 3s;
+    /* Three in a row on a phone. */
+    width: min(104px, (100vw - 72px) / 3);
+    text-align: left;
+    font-size: 0.95rem;
+    line-height: 1.3;
+  }
+  .preset svg {
+    display: block;
+    width: 100%;
+    height: 44px;
+    margin-bottom: 7px;
+    border-radius: 5px;
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    transition: outline-color 150ms;
+  }
+  .preset:hover svg {
+    outline-color: var(--color-edge);
+  }
+  .preset[aria-pressed="true"] svg {
+    outline-color: var(--color-tungsten);
+  }
+  .preset[aria-pressed="true"] {
+    font-weight: 600;
+  }
+  .scene-sky {
+    fill: var(--sky);
+  }
+  .scene-sun {
+    fill: var(--sun);
+  }
+  .scene-far {
+    fill: var(--far);
+  }
+  .scene-near {
+    fill: var(--near);
+  }
+  .scene-back,
+  .scene-front,
+  .scene-sun {
+    transform-origin: 60px 30px;
+    animation: var(--time) ease-in-out var(--start, 0s) infinite alternate paused;
+  }
+  .preset:is(:hover, :focus-visible, [aria-pressed="true"]) :is(.scene-back, .scene-front, .scene-sun) {
+    animation-play-state: running;
+  }
+  .preset-dolly .scene-back {
+    animation-name: scene-grow;
+  }
+  .preset-push :is(.scene-back, .scene-front) {
+    animation-name: scene-grow;
+  }
+  .preset-orbit .scene-back {
+    animation-name: scene-left;
+  }
+  .preset-orbit .scene-front {
+    animation-name: scene-right;
+  }
+  .preset-crane .scene-back {
+    animation-name: scene-drop;
+  }
+  .preset-crane .scene-front {
+    animation-name: scene-drop-far;
+  }
+  .preset-handheld :is(.scene-back, .scene-front) {
+    --time: 2.2s;
+    animation-name: scene-shake;
+  }
+  .preset:is(.preset-slow, .preset-lapse) .scene-sun {
+    animation-name: scene-arc;
+    animation-direction: normal;
+    animation-timing-function: linear;
+  }
+  .preset-slow {
+    --time: 9s;
+    --start: -3.6s;
+  }
+  .preset-lapse {
+    --time: 1.1s;
+    --start: -0.6s;
+  }
+  .preset-golden {
+    --sky: #d9803f;
+    --sun: #fff0c4;
+    --far: #a4532c;
+    --near: #2a120a;
+  }
+  .preset-noir {
+    --sky: #6d6d6d;
+    --sun: #f4f4f4;
+    --far: #2e2e2e;
+    --near: #050505;
+  }
+  .preset-neon {
+    --sky: #14102e;
+    --sun: #ff4f8b;
+    --far: #1f7f8f;
+    --near: #05040f;
+  }
+  .preset-mist {
+    --sky: #b9c4ba;
+    --sun: #e9eadf;
+    --far: #9caa9f;
+    --near: #58695f;
+  }
+  .preset-film {
+    --sky: #c9a77a;
+    --sun: #f7e6bd;
+    --far: #7f7a4c;
+    --near: #2d2a1c;
   }
 
   /* Light passing over a frame while a take is being made. */
@@ -233,6 +376,60 @@
   }
 }
 
+@keyframes scene-grow {
+  to {
+    transform: scale(1.7);
+  }
+}
+@keyframes scene-left {
+  from {
+    transform: translateX(22px);
+  }
+  to {
+    transform: translateX(-22px);
+  }
+}
+@keyframes scene-right {
+  from {
+    transform: translateX(-9px);
+  }
+  to {
+    transform: translateX(9px);
+  }
+}
+@keyframes scene-drop {
+  to {
+    transform: translateY(8px);
+  }
+}
+@keyframes scene-drop-far {
+  to {
+    transform: translateY(26px);
+  }
+}
+@keyframes scene-shake {
+  20% {
+    transform: translate(2px, -1.5px) rotate(0.8deg);
+  }
+  45% {
+    transform: translate(-2.5px, 1px) rotate(-0.9deg);
+  }
+  70% {
+    transform: translate(1px, 2px) rotate(0.5deg);
+  }
+}
+@keyframes scene-arc {
+  from {
+    transform: translate(-90px, 12px);
+  }
+  50% {
+    transform: translate(-22px, -8px);
+  }
+  to {
+    transform: translate(46px, 12px);
+  }
+}
+
 @keyframes develop {
   from {
     background-position: 130% 0;
@@ -244,8 +441,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .developing,
+  .scene-back,
+  .scene-front,
+  .scene-sun,
   .film-x.film-running,
   .film-y.film-running {
-    animation: none;
+    animation: none !important;
   }
 }

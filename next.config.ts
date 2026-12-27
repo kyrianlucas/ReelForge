@@ -16,6 +16,8 @@ const nextConfig: NextConfig = {
     "/api/webhooks/fal": ["./node_modules/ffmpeg-static/ffmpeg*"],
     "/api/jobs/run": ["./node_modules/ffmpeg-static/ffmpeg*"],
   },
+  // Room for one uploaded picture. Vercel itself stops at 4.5 MB.
+  experimental: { serverActions: { bodySizeLimit: "4.4mb" } },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

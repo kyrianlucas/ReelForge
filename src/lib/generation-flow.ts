@@ -5,7 +5,7 @@ import { buildInput, type FinishedJob } from "@/lib/fal/payloads";
 import { cancelJob, checkJob, sendJob } from "@/lib/fal/queue";
 import { download, prepareFile, UnusableFile, type PreparedFile } from "@/lib/media";
 import { checkPictures, logBlocked, reviewPrompt } from "@/lib/moderation";
-import { saveFiles } from "@/lib/storage";
+import { linkTo, saveFiles } from "@/lib/storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type NewGeneration = {
@@ -14,8 +14,13 @@ export type NewGeneration = {
   modelId: string;
   prompt: string;
   seconds: number | null;
+  /** "auto" together with an uploadId. */
   aspectRatio: string;
   expectedCredits: number;
+  /** The picture a video starts from. */
+  uploadId?: string | null;
+  /** A second model for the same shot. Both are started and charged, or neither is. */
+  rival?: { id: string; modelId: string; expectedCredits: number } | null;
 };
 
 export type StartAnswer =
@@ -28,6 +33,9 @@ export type StartAnswer =
   | "paused"
   | "too_fast"
   | "daily_limit"
+  | "picture_gone"
+  /** One of the two takes of a comparison was refused, and its credits are back. */
+  | "half_refused"
   /** fal said no straight away. The credits are already back. */
   | "refused";
 
@@ -50,46 +58,78 @@ export async function requestGeneration(job: NewGeneration): Promise<RequestAnsw
 
 /** Reserves the credits, then sends the job. The prompt must already be checked. */
 export async function startGeneration(job: NewGeneration): Promise<StartAnswer> {
-  const { SITE_URL } = falEnv(); // stop before touching credits if fal isn't set up
-  const answer = await callDatabase<StartAnswer>("start_generation", {
+  falEnv(); // stop before touching credits if fal isn't set up
+  const { id, modelId, expectedCredits, rival } = job;
+  const shared = {
     p_user_id: job.userId,
-    p_id: job.id,
-    p_model_id: job.modelId,
     p_prompt: job.prompt,
     p_seconds: job.seconds,
     p_aspect_ratio: job.aspectRatio,
-    p_expected_credits: job.expectedCredits,
-  });
+    p_upload_id: job.uploadId ?? null,
+  };
+  const answer = rival
+    ? await callDatabase<StartAnswer>("start_comparison", {
+        ...shared,
+        p_ids: [id, rival.id],
+        p_model_ids: [modelId, rival.modelId],
+        p_expected_credits: [expectedCredits, rival.expectedCredits],
+      })
+    : await callDatabase<StartAnswer>("start_generation", {
+        ...shared,
+        p_id: id,
+        p_model_id: modelId,
+        p_expected_credits: expectedCredits,
+      });
   if (answer !== "started") return answer;
 
-  const { data, error } = await createAdminClient()
-    .from("generations")
-    .select("webhook_token, models(fal_endpoint)")
-    .eq("id", job.id)
-    .single<{ webhook_token: string; models: { fal_endpoint: string } }>();
   // From here on, an error only delays things: the stuck-job check returns the credits.
-  if (error) throw new Error(`Could not read generation ${job.id}: ${error.message}`);
+  // One take's trouble must not stop the other from being sent.
+  const sent = await Promise.allSettled((rival ? [id, rival.id] : [id]).map(send));
+  const problem = sent.find((result) => result.status === "rejected");
+  if (problem) throw problem.reason;
+  const refused = sent.filter((result) => result.status === "fulfilled" && result.value === "refused").length;
+  if (refused === 0) return "started";
+  return refused === sent.length ? "refused" : "half_refused";
+}
 
-  const webhook = new URLSearchParams({ generation: job.id, token: data.webhook_token });
-  const sent = await sendJob(
-    data.models.fal_endpoint,
-    buildInput(job.modelId, job),
-    `${SITE_URL}/api/webhooks/fal?${webhook}`,
-  );
+/** Sends a take that is saved and paid for to fal, exactly as it was saved. */
+async function send(id: string): Promise<"sent" | "refused"> {
+  const { data: take, error } = await createAdminClient()
+    .from("generations")
+    .select("model_id, prompt, seconds, aspect_ratio, fal_endpoint, webhook_token, uploads(path)")
+    .eq("id", id)
+    .single<{
+      model_id: string;
+      prompt: string;
+      seconds: number | null;
+      aspect_ratio: string;
+      fal_endpoint: string;
+      webhook_token: string;
+      uploads: { path: string } | null;
+    }>();
+  if (error) throw new Error(`Could not read generation ${id}: ${error.message}`);
+
+  const webhook = new URLSearchParams({ generation: id, token: take.webhook_token });
+  const input = buildInput(take.model_id, {
+    prompt: take.prompt,
+    seconds: take.seconds,
+    aspectRatio: take.aspect_ratio,
+    pictureUrl: take.uploads ? await linkTo(take.uploads.path) : undefined,
+  });
+  const sent = await sendJob(take.fal_endpoint, input, `${falEnv().SITE_URL}/api/webhooks/fal?${webhook}`);
 
   if (sent.outcome === "accepted") {
-    await callDatabase("mark_generation_sent", { p_id: job.id, p_request_id: sent.requestId });
+    await callDatabase("mark_generation_sent", { p_id: id, p_request_id: sent.requestId });
   } else if (sent.outcome === "refused") {
-    console.error(`Generation ${job.id} was refused:`, sent.detail);
-    await fail(job.id, "rejected", sent.detail);
+    console.error(`Generation ${id} was refused:`, sent.detail);
+    await fail(id, "rejected", sent.detail);
     return "refused";
   } else {
     // It may be running. Its webhook will tell us, or the stuck-job check will.
-    console.error(`Generation ${job.id} got no clear answer:`, sent.detail);
+    console.error(`Generation ${id} got no clear answer:`, sent.detail);
   }
-  return "started";
+  return "sent";
 }
-
 const fail = (id: string, failure: "rejected" | "failed" | "timed_out" | "blocked", detail: string) =>
   callDatabase("fail_generation", { p_id: id, p_failure: failure, p_detail: detail });
 
@@ -139,12 +179,14 @@ export type OpenJob = { id: string; fal_request_id: string | null; fal_endpoint:
 export async function findJobForWebhook(id: string, token: string): Promise<OpenJob | null> {
   const { data, error } = await createAdminClient()
     .from("generations")
-    .select("id, fal_request_id, models(fal_endpoint, kind)")
+    .select("id, fal_request_id, fal_endpoint, models(kind)")
     .eq("id", id)
     .eq("webhook_token", token)
-    .maybeSingle<{ id: string; fal_request_id: string | null; models: Pick<OpenJob, "fal_endpoint" | "kind"> }>();
+    .maybeSingle<Omit<OpenJob, "kind"> & { models: Pick<OpenJob, "kind"> }>();
   if (error) throw new Error(`Could not look up generation ${id}: ${error.message}`);
-  return data && { id: data.id, fal_request_id: data.fal_request_id, ...data.models };
+  if (!data) return null;
+  const { models, ...job } = data;
+  return { ...job, kind: models.kind };
 }
 
 /** Acts on a webhook whose signature and token are ALREADY checked. */
