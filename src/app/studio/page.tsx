@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { updateDisplayName } from "@/actions/profile";
 import { Composer } from "@/components/composer";
 import { Form } from "@/components/form";
 import { StudioHeader } from "@/components/studio-header";
 import { Takes } from "@/components/takes";
+import { isAdmin } from "@/lib/admin";
 import { requireUser } from "@/lib/auth";
 import { getMyCredits } from "@/lib/credits";
 import { getMyStatus } from "@/lib/status";
@@ -15,12 +17,13 @@ export const metadata: Metadata = { title: "Studio" };
 export default async function StudioPage() {
   const user = await requireUser();
   const supabase = await createClient();
-  const [{ data: profile, error }, models, takes, { balance }, { isPaused, freeModelId }] = await Promise.all([
+  const [{ data: profile, error }, models, takes, { balance }, { isPaused, freeModelId }, showAdmin] = await Promise.all([
     supabase.from("profiles").select("display_name").eq("id", user.id).single(),
     getStudioModels(),
     getMyTakes(),
     getMyCredits(),
     getMyStatus(),
+    isAdmin(),
   ]);
   if (error) throw new Error(`Could not load the profile: ${error.message}`);
 
@@ -40,6 +43,11 @@ export default async function StudioPage() {
           <div className="min-w-0">
             <h2 className="text-[1.35rem] font-semibold">Your account</h2>
             <p className="mt-2 leading-relaxed break-words text-dim">Signed in as {user.email}</p>
+            {showAdmin && (
+              <Link href="/admin" className="button-line mt-5">
+                Open the admin dashboard
+              </Link>
+            )}
           </div>
           <Form
             action={updateDisplayName}

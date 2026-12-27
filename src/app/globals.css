@@ -96,6 +96,30 @@
     background: var(--color-panel);
   }
 
+  .button-line {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--color-edge);
+    border-radius: 9px;
+    font-weight: 500;
+    transition: background-color 150ms;
+  }
+  .button-line:hover {
+    background: var(--color-panel);
+  }
+
+  /* A row of film frames that light up from left to right. */
+  .meter {
+    height: 26px;
+    background: var(--color-seam);
+    mask: linear-gradient(90deg, #000 calc(100% - 4px), transparent 0) 0 0 / 5% 100%;
+  }
+  .meter > div {
+    height: 100%;
+  }
+
   /* A radio button that looks like a segment. The real input stays for keyboards. */
   .choice {
     cursor: pointer;

@@ -2,7 +2,7 @@
 
 An AI image and video studio. ReelForge doesn't train models; it runs existing ones through fal.ai, and it is built so that money can't leak: every credit is accounted for before anything is generated.
 
-**Status: Phase 6 of 9, Storage.** Accounts, credits, Stripe payments (test mode), the generation flow, spending limits, content checks and private storage work, using a pretend fal.ai and a pretend content check.
+**Status: Phase 7 of 9, Admin dashboard.** Accounts, credits, Stripe payments (test mode), the generation flow, spending limits, content checks, private storage and the owner's dashboard work, using a pretend fal.ai and a pretend content check.
 
 ## Run it on your computer
 
@@ -31,7 +31,7 @@ Stop the database with `npm run db:stop`. Your local data is kept.
 | `npm run lint` | Common mistakes |
 | `npm run typecheck` | TypeScript types |
 | `npm run test:unit` | Form rules, settings, credit history, checkout and the content filter |
-| `npm run test:db` | Credits, payments, generation, limits, content checks, uploads, file storage, race conditions, database security and email verification (needs the database running) |
+| `npm run test:db` | Credits, payments, generation, limits, content checks, uploads, file storage, the admin dashboard, race conditions, database security and email verification (needs the database running) |
 
 GitHub runs all of these on every push.
 
@@ -118,14 +118,7 @@ Every limit is checked inside the database, in the same step that reserves the c
 
 Running and failed jobs count towards the cap, because fal may bill them. The cap uses our own cost estimates, so also keep only a small prepaid balance at fal, with auto top-up off.
 
-Until the admin page exists, use the kill switch from the SQL editor in Supabase Studio:
-
-```sql
-select public.set_generation_paused(true);  -- stop
-select public.set_generation_paused(false); -- continue
-```
-
-Turning it off also ends a pause caused by the cap. If the day's total is still at the cap, the next request pauses it again; raise `daily_cap_usd` first.
+The kill switch, the markup and the cap are on the [admin dashboard](#admin-dashboard).
 
 **Content checks.** A word list runs first, then OpenAI's moderation service. Sexual content, graphic violence, hate, self-harm and named public figures are blocked. If the service can't be reached, nothing is generated. Three blocked attempts in 30 days flag an account. Anything sexual about minors alerts you at once. Blocked attempts are kept for 180 days.
 
@@ -149,6 +142,23 @@ A finished file goes from fal to our own private Supabase bucket, `takes`.
 - **30 days:** the gallery counts down and warns in the last week. Expired files stop opening at once, and a timer deletes them within about ten minutes. The setting is `keep_files_days` in `app_settings`, and it only affects new takes.
 - **Cheap to show:** the gallery loads only previews, and browsers remember them.
 
+## Admin dashboard
+
+`/admin` shows revenue, refunds, Stripe fees, fal costs and profit for today and this month, plus top spenders, accounts to review, blocked content and failed takes. From there you can pause generation, change the markup and the cap, suspend or reactivate a user, and refund the credits of a take.
+
+To make yourself the admin, sign up first, then run this in the SQL editor of Supabase Studio with your own address:
+
+```sql
+insert into private.admins (user_id)
+select id from auth.users where email = 'you@example.com';
+```
+
+- **Only you:** everyone else gets "not found". The database checks again on every call, so a forgotten check in a page can't open the door.
+- **No code can add an admin.** Only the SQL editor can.
+- **Everything is recorded:** each change is saved together with a history row that can't be edited or deleted.
+- **Fees:** Stripe's exact fee is fetched in the background. Until then it is estimated as 2.9% + 30 cents.
+- **fal costs are estimates** from the prices in the `models` table. Compare them with your fal bill.
+
 ## Where things are
 
 | Folder | Contents |
@@ -166,6 +176,7 @@ A finished file goes from fal to our own private Supabase bucket, `takes`.
 - Add a Stripe webhook for `/api/webhooks/stripe` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`.
 - Store the site address and `CRON_SECRET` in Supabase Vault as `app_url` and `cron_secret`, so the timer can reach the app.
 - Set the upload limit of the hosted Supabase project to at least 50 MB, and watch its storage and bandwidth use. The free plan has little room for video.
+- Make yourself the admin, and use a long password that you use nowhere else.
 - Get an OpenAI key and set `OPENAI_API_KEY` and `MODERATION_URL`. The app refuses the real fal without the real content check.
 - Set `SMTP_URL`, `ALERT_FROM` and `OWNER_EMAIL`, then check that an alert arrives.
 - Check every price in the `models` table against fal's current prices.

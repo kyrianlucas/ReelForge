@@ -3,6 +3,7 @@ import { sendAlerts } from "@/lib/alerts";
 import { jobsEnv } from "@/lib/env";
 import { settleStuckJobs } from "@/lib/generation-flow";
 import { deleteOldFiles } from "@/lib/storage";
+import { collectStripeFees } from "@/lib/stripe-fees";
 
 export const maxDuration = 60;
 
@@ -17,8 +18,8 @@ export async function POST(request: Request) {
   }
 
   // Side by side, so a problem with email never delays returning credits.
-  const tasks = await Promise.allSettled([settleStuckJobs(), sendAlerts(), deleteOldFiles()]);
-  const [settled, alertsSent, filesDeleted] = tasks;
+  const tasks = await Promise.allSettled([settleStuckJobs(), sendAlerts(), deleteOldFiles(), collectStripeFees()]);
+  const [settled, alertsSent, filesDeleted, feesCollected] = tasks;
   for (const task of tasks) {
     if (task.status === "rejected") console.error("Background work failed:", task.reason);
   }
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
       settled: settled.status === "fulfilled" ? settled.value : null,
       alertsSent: alertsSent.status === "fulfilled" ? alertsSent.value : null,
       filesDeleted: filesDeleted.status === "fulfilled" ? filesDeleted.value : null,
+      feesCollected: feesCollected.status === "fulfilled" ? feesCollected.value : null,
     },
     { status: ok ? 200 : 500 },
   );
