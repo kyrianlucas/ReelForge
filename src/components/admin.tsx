@@ -52,10 +52,13 @@ export function Row({ title, detail, side, children }: RowProps) {
   );
 }
 
+/** A deleted account keeps a scrambled address, which means nothing to anyone. */
+export const showEmail = (email: string) => (email.includes("@") ? email : "Deleted account");
+
 export function UserLink({ id, email }: { id: string; email: string }) {
   return (
     <Link href={`/admin/users/${id}`} className="text-link break-all">
-      {email}
+      {showEmail(email)}
     </Link>
   );
 }

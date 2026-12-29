@@ -85,7 +85,7 @@ describe("buyPack", () => {
     expect(rpc).toHaveBeenLastCalledWith("abandon_payment", { p_payment_id: "payment-1" });
   });
 
-  it("refuses to run with a live Stripe key", async () => {
+  it("refuses to open with a live Stripe key while anything is missing", async () => {
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_example");
     expect((await buy({ packId: "short" })).error).toMatch(/haven't been charged/);
     expect(createSession).not.toHaveBeenCalled();

@@ -16,7 +16,23 @@ export default async function SignUpPage() {
       <Form
         action={signUp}
         submit="Create account"
-        pending="Creating account…"
+        agree={{
+          name: "terms",
+          label: (
+            <>
+              I&rsquo;m 18 or older, and I agree to the{" "}
+              <Link href="/terms" target="_blank" className="text-link">
+                Terms
+              </Link>{" "}
+              and the{" "}
+              <Link href="/privacy" target="_blank" className="text-link">
+                Privacy Policy
+              </Link>
+              .
+            </>
+          ),
+        }}
+        pending="Creating account…" robotCheck={process.env.TURNSTILE_SITE_KEY}
         fields={[
           { name: "email", label: "Email", type: "email", autoComplete: "email" },
           {

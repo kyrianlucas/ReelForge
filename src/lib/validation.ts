@@ -9,7 +9,11 @@ const newPassword = z
   .refine((value) => new TextEncoder().encode(value).length <= 72, "Use 72 characters or fewer.")
   .refine((value) => /[a-z]/i.test(value) && /\d/.test(value), "Include at least one letter and one number.");
 
-export const signUpSchema = z.object({ email, password: newPassword });
+export const signUpSchema = z.object({
+  email,
+  password: newPassword,
+  terms: z.literal("on", "Tick this box to create an account."),
+});
 export const logInSchema = z.object({ email, password: z.string().min(1, "Enter your password.") });
 export const emailSchema = z.object({ email });
 export const newPasswordSchema = z.object({ password: newPassword });

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { sendAlerts } from "@/lib/alerts";
 import { requireUser } from "@/lib/auth";
 import { addPicture, addPictureFromTake, type PictureResult } from "@/lib/pictures";
+import { reportProblem } from "@/lib/report";
 import { removeFiles } from "@/lib/storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { FormState } from "@/lib/validation";
@@ -17,10 +18,10 @@ const WENT_WRONG = "Something went wrong on our side. Try again in a moment.";
 async function tryAdding(add: () => Promise<PictureResult>): Promise<PictureResult> {
   try {
     const result = await add();
-    if (result.error) after(() => sendAlerts().catch((error) => console.error("Alerts were not sent:", error)));
+    if (result.error) after(() => sendAlerts().catch((error) => reportProblem("Alerts were not sent", error)));
     return result;
   } catch (error) {
-    console.error("A picture could not be added:", error);
+    reportProblem("A picture could not be added", error);
     return { error: WENT_WRONG };
   }
 }
@@ -48,11 +49,13 @@ export async function deleteTake(_previous: FormState, formData: FormData): Prom
   const { takeId } = takeSchema.parse(Object.fromEntries(formData));
   const { data, error } = await createAdminClient().rpc("delete_take", { p_user_id: user.id, p_id: takeId });
   if (error) {
-    console.error("A take could not be deleted:", error);
+    reportProblem("A take could not be deleted", error);
     return { error: WENT_WRONG };
   }
   // It is already hidden. If this fails, the timer deletes the files within ten minutes.
-  await removeFiles((data as { path: string }[]).map(({ path }) => path)).catch(console.error);
+  await removeFiles((data as { path: string }[]).map(({ path }) => path)).catch((error) =>
+      reportProblem("Files were not deleted yet", error),
+    );
   revalidatePath("/studio");
   revalidatePath("/gallery");
   return {};

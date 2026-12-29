@@ -12,7 +12,7 @@ export default function ForgotPasswordPage() {
       <Form
         action={requestPasswordReset}
         submit="Send reset link"
-        pending="Sending…"
+        pending="Sending…" robotCheck={process.env.TURNSTILE_SITE_KEY}
         fields={[{ name: "email", label: "Email", type: "email", autoComplete: "email" }]}
       >
         <p>

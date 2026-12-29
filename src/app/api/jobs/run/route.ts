@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { sendAlerts } from "@/lib/alerts";
 import { jobsEnv } from "@/lib/env";
 import { settleStuckJobs } from "@/lib/generation-flow";
+import { reportProblem } from "@/lib/report";
 import { deleteOldFiles } from "@/lib/storage";
 import { collectStripeFees } from "@/lib/stripe-fees";
 
@@ -21,7 +22,7 @@ export async function POST(request: Request) {
   const tasks = await Promise.allSettled([settleStuckJobs(), sendAlerts(), deleteOldFiles(), collectStripeFees()]);
   const [settled, alertsSent, filesDeleted, feesCollected] = tasks;
   for (const task of tasks) {
-    if (task.status === "rejected") console.error("Background work failed:", task.reason);
+    if (task.status === "rejected") reportProblem("Background work failed", task.reason);
   }
   const ok = tasks.every(({ status }) => status === "fulfilled");
   return Response.json(

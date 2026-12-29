@@ -49,8 +49,12 @@ export async function deleteOldFiles(): Promise<number> {
 
 /** Returns how many files were really deleted. */
 export async function removeFiles(paths: string[]): Promise<number> {
-  if (paths.length === 0) return 0;
-  const { data, error } = await bucket().remove(paths);
-  if (error) throw new Error(`Could not delete files: ${error.message}`);
-  return data.length;
+  let count = 0;
+  // Storage accepts a limited number of files at a time.
+  for (let start = 0; start < paths.length; start += 500) {
+    const { data, error } = await bucket().remove(paths.slice(start, start + 500));
+    if (error) throw new Error(`Could not delete files: ${error.message}`);
+    count += data.length;
+  }
+  return count;
 }

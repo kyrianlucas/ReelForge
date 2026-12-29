@@ -6,6 +6,8 @@ export function authErrorMessage(code: string | undefined): string {
     case "over_email_send_rate_limit":
     case "over_request_rate_limit":
       return "Too many tries. Wait a minute, then try again.";
+    case "captcha_failed":
+      return "We couldn't check that you're a person. Wait for the check to finish, then try again.";
     case "weak_password":
       return "Choose a stronger password: at least 10 characters, with a letter and a number.";
     case "same_password":

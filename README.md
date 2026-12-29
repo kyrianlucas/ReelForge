@@ -1,9 +1,82 @@
 # ReelForge
 
-An AI image and video studio. ReelForge doesn't train models; it runs existing ones through fal.ai, and it is built so that money can't leak: every credit is accounted for before anything is generated.
+**An AI image and video studio where money can't leak.** Describe a shot or upload a picture, choose a model, see the exact price, and watch it roll.
 
-**Status: Phase 8 of 9, Creative tools.** Images, videos, animated pictures, presets, side-by-side comparison, the gallery, credits, Stripe payments (test mode), spending limits, content checks and the owner's dashboard work, using a pretend fal.ai and a pretend content check.
+![The ReelForge home page: a strip of film above the words "Describe the shot. Watch it roll."](docs/screenshots/home.jpg)
 
+<!-- Record a short GIF of making a comparison, save it as docs/screenshots/demo.gif, then remove this comment and the arrows around the next line. -->
+<!-- ![Making the same shot with two models](docs/screenshots/demo.gif) -->
+
+## The problem
+
+An app that resells AI has an unusual risk: **every click costs its owner real money.** Webhooks arrive twice, or never. Jobs fail halfway. Someone opens ten tabs and spends the same credits ten times. A stolen card buys credits, burns them in an hour, and the bank takes the money back a month later. A small bug can empty the account overnight.
+
+So ReelForge was built backwards: first the ledger, the limits and the tests, then the creative tools.
+
+## Features
+
+- **Images, videos and animated pictures** from four models, through [fal.ai](https://fal.ai)
+- **Side-by-side comparison** of two models, and one-click presets such as "dolly zoom"
+- **The exact price before every take**, and automatic refunds when a take fails
+- **A credit ledger** that can only be added to, never edited, with prepaid credit packs through Stripe
+- **Layers of protection:** a daily spending cap for the whole site, a kill switch, limits per user, limits for new accounts, and automatic action on chargebacks
+- **Content checks** on prompts, uploads and finished takes
+- **Private storage** with links that expire and files that delete themselves after 30 days
+- **An owner's dashboard** with real profit after all fees, behind two-step login
+- **Over 380 automated tests**, including 50 requests racing for the same credits
+
+| | |
+|---|---|
+| ![The studio: a prompt, presets, a choice of models and the price](docs/screenshots/studio.jpg) | ![Two models side by side in the gallery](docs/screenshots/comparison.jpg) |
+| The price is on the button before anything is charged | The same shot, made by two models |
+
+![The owner's dashboard with profit, costs and the kill switch](docs/screenshots/admin.jpg)
+
+The pictures show sample data and a pretend AI, so both videos are the same.
+
+## How it works
+
+```mermaid
+flowchart LR
+  user([Browser])
+  subgraph vercel [Next.js on Vercel]
+    app[Pages and server actions]
+    hooks[Webhooks]
+    jobs[Background jobs]
+  end
+  subgraph supabase [Supabase]
+    auth[Login]
+    db[(Postgres: ledger, limits, prices)]
+    files[(Private files)]
+    timer[Timer]
+  end
+  stripe[Stripe]
+  fal[fal.ai]
+  check[OpenAI content check]
+  alerts[Email to the owner]
+  sentry[Sentry]
+
+  user --> app
+  app --> auth
+  app -->|"1. reserve credits"| db
+  app -->|check the prompt| check
+  app -->|"2. send the job once"| fal
+  fal -->|"3. signed webhook"| hooks
+  hooks -->|check the result| check
+  hooks -->|"4. save the file"| files
+  hooks -->|"5. charge or return credits"| db
+  user -->|pays on Stripe's page| stripe
+  stripe -->|signed webhook adds credits| hooks
+  timer --> jobs
+  jobs -->|settle lost jobs| db
+  jobs --> alerts
+  app -.->|errors| sentry
+  sentry -.->|uptime check| app
+```
+
+**Why the rules live in the database.** Every limit and every credit movement happens inside one Postgres function that first locks the user's account. Two requests at the same moment take turns, so nobody can spend credits twice, whatever the web server does.
+
+**Built with** Next.js (App Router), TypeScript, Tailwind CSS, Supabase, Stripe, fal.ai, Vitest and GitHub Actions.
 ## Run it on your computer
 
 You need Node.js 24 or newer, and Docker Desktop running.
@@ -30,8 +103,8 @@ Stop the database with `npm run db:stop`. Your local data is kept.
 |---|---|
 | `npm run lint` | Common mistakes |
 | `npm run typecheck` | TypeScript types |
-| `npm run test:unit` | Form rules, settings, credit history, checkout, prompt presets and the content filter |
-| `npm run test:db` | Credits, payments, generation, limits, content checks, uploads, animated pictures, comparisons, the gallery, file storage, the admin dashboard, race conditions, database security and email verification (needs the database running) |
+| `npm run test:unit` | Form rules, settings, credit history, checkout, prompt presets, the content filter and what error reports may contain |
+| `npm run test:db` | Credits, payments, generation, limits, content checks, uploads, animated pictures, comparisons, the gallery, file storage, the admin dashboard, two-step login, account deletion, the health check, race conditions, database security and email verification (needs the database running) |
 
 GitHub runs all of these on every push.
 
@@ -55,7 +128,7 @@ After pulling new code, run `npx supabase migration up` to update your local dat
 
 ## Payments
 
-The app only accepts Stripe **test** keys for now, so real cards can't be charged.
+On your computer, use Stripe **test** keys. A live key is refused until everything on the [launch checklist](LAUNCH.md) is in place. Test payments are also refused while the real fal is connected, because anyone could "pay" with a public test card.
 
 1. Create a [Stripe](https://stripe.com) account and stay in test mode.
 2. Copy the secret key (`sk_test_...`) into `STRIPE_SECRET_KEY` in `.env`.
@@ -153,7 +226,7 @@ A finished file goes from fal to our own private Supabase bucket, `takes`.
 
 ## Admin dashboard
 
-`/admin` shows revenue, refunds, Stripe fees, fal costs and profit for today and this month, plus top spenders, accounts to review, blocked content and failed takes. From there you can pause generation, change the markup and the cap, suspend or reactivate a user, and refund the credits of a take.
+`/admin` shows revenue, refunds, Stripe fees, fal costs and profit for today and this month, plus top spenders, accounts to review, blocked content and failed takes. From there you can pause generation, change the markup and the cap, suspend or reactivate a user, refund the credits of a take, and delete an account when its owner asks.
 
 To make yourself the admin, sign up first, then run this in the SQL editor of Supabase Studio with your own address:
 
@@ -162,12 +235,20 @@ insert into private.admins (user_id)
 select id from auth.users where email = 'you@example.com';
 ```
 
+- **Two-step login:** the first visit asks you to set up an authenticator app. After that, a code opens the dashboard for 12 hours. A stolen password is not enough.
 - **Only you:** everyone else gets "not found". The database checks again on every call, so a forgotten check in a page can't open the door.
 - **No code can add an admin.** Only the SQL editor can.
 - **Everything is recorded:** each change is saved together with a history row that can't be edited or deleted.
 - **Fees:** Stripe's exact fee is fetched in the background. Until then it is estimated as 2.9% + 30 cents.
 - **fal costs are estimates** from the prices in the `models` table. Compare them with your fal bill.
 
+## Launch and monitoring
+
+- **Legal pages:** `/terms`, `/privacy`, `/refunds` and `/contact` are templates that match what the app really does. A lawyer should read them first. Your business details come from `.env`.
+- **Error reports:** set `NEXT_PUBLIC_SENTRY_DSN` to receive them in [Sentry](https://sentry.io). Prompts, email addresses, cookies, IP addresses and secret parts of web addresses are removed before sending.
+- **Health check:** `/api/health` answers 200 when all is well. It answers 503 when the database is down, or when takes, alerts or old files wait much longer than they should.
+- **Robot check:** set `TURNSTILE_SITE_KEY`, and the secret key in Supabase, to protect the sign-up, login and password forms.
+- **Going live:** follow [LAUNCH.md](LAUNCH.md) step by step.
 ## Where things are
 
 | Folder | Contents |
@@ -180,16 +261,12 @@ select id from auth.users where email = 'you@example.com';
 | `supabase/migrations` | The database, as a series of changes |
 | `tests` | Automated tests |
 
-## Before going live
+## What I'd build next
 
-- Add a Stripe webhook for `/api/webhooks/stripe` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`.
-- Store the site address and `CRON_SECRET` in Supabase Vault as `app_url` and `cron_secret`, so the timer can reach the app.
-- Set the upload limit of the hosted Supabase project to at least 50 MB, and watch its storage and bandwidth use. The free plan has little room for video.
-- Make yourself the admin, and use a long password that you use nowhere else.
-- Get an OpenAI key and set `OPENAI_API_KEY` and `MODERATION_URL`. The app refuses the real fal without the real content check.
-- Set `SMTP_URL`, `ALERT_FROM` and `OWNER_EMAIL`, then check that an alert arrives.
-- Check every price in the `models` table against fal's current prices.
-- Supabase's built-in email sends only a couple of messages an hour. Connect a real email provider.
-- In the hosted Supabase project, turn on **Confirm email** and **Confirm phone**. Without both, sign-up reveals which emails have accounts.
-- Copy the other auth settings from `supabase/config.jsonc` and both email templates.
-- Sign-ups reach Supabase from our server, so its per-visitor limits see one address for everyone. Forward the visitor's address and add a CAPTCHA.
+- **Automatic price checks:** compare the `models` table with fal's prices every day, and pause a model that became more expensive.
+- **Sales tax** with Stripe Tax, once the business has to charge it.
+- **Exact costs:** read what fal billed for each job instead of using an estimate.
+- **Self-service privacy:** let users download their data and delete their account themselves.
+- **A test in a real browser** (Playwright) that buys, generates and downloads on every push.
+- **Shareable links** for a finished take, with a watermark and a report button.
+- **More models,** which is mostly a new row in the `models` table and a small translation of its settings.

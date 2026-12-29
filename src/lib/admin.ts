@@ -1,5 +1,5 @@
 import "server-only";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -73,10 +73,23 @@ export async function isAdmin(): Promise<boolean> {
   return data === true;
 }
 
-/** Put this first in every admin page and action. Others see "not found", so the page isn't even hinted at. */
+/**
+ * Whether this session may open the dashboard. An admin also needs a code from their
+ * authenticator app, so a stolen password alone is not enough.
+ */
+export async function getAdminAccess(): Promise<"needs_code" | "yes"> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_access");
+  if (error) throw new Error(`admin_access: ${error.message}`);
+  // Others see "not found", so the page isn't even hinted at.
+  if (data !== "yes" && data !== "needs_code") notFound();
+  return data;
+}
+
+/** Put this first in every admin page and action. */
 export async function requireAdmin() {
   const user = await requireUser();
-  if (!(await isAdmin())) notFound();
+  if ((await getAdminAccess()) !== "yes") redirect("/admin/verify");
   return user;
 }
 

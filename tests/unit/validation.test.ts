@@ -4,7 +4,7 @@ import { confirmSchema, profileSchema, signUpSchema, toFieldErrors } from "@/lib
 
 describe("signUpSchema", () => {
   it("tidies the email", () => {
-    const result = signUpSchema.parse({ email: "  Ada@Example.COM ", password: "longenough1" });
+    const result = signUpSchema.parse({ email: "  Ada@Example.COM ", password: "longenough1", terms: "on" });
     expect(result.email).toBe("ada@example.com");
   });
 
@@ -14,9 +14,16 @@ describe("signUpSchema", () => {
     ["missing a letter", "12345678901"],
     ["over 72 bytes", `a1${"é".repeat(36)}`],
   ])("rejects a password that is %s", (_reason, password) => {
-    const result = signUpSchema.safeParse({ email: "ada@example.com", password });
+    const result = signUpSchema.safeParse({ email: "ada@example.com", password, terms: "on" });
     expect(result.success).toBe(false);
     if (!result.success) expect(toFieldErrors(result.error)).toHaveProperty("password");
+  });
+});
+
+describe("the terms box", () => {
+  it("must be ticked", () => {
+    const result = signUpSchema.safeParse({ email: "ada@example.com", password: "longenough1" });
+    expect(Object.keys(toFieldErrors(result.error!))).toEqual(["terms"]);
   });
 });
 

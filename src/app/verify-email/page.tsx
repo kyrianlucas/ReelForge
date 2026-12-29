@@ -12,7 +12,7 @@ export default function VerifyEmailPage() {
       title="Check your inbox"
       intro="Open the link we emailed you to finish setting up your account. It works for one hour."
     >
-      <Form action={resendVerification} submit="Send a new link" pending="Sending…">
+      <Form action={resendVerification} submit="Send a new link" pending="Sending…" robotCheck={process.env.TURNSTILE_SITE_KEY}>
         <p className="text-dim">
           Already verified?{" "}
           <Link href="/login" className="text-link">

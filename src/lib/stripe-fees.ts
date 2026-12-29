@@ -1,6 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { checkoutEnv } from "@/lib/env";
+import { reportProblem } from "@/lib/report";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 type Missing = { id: string; payment_intent: string; asked_at: string };
@@ -28,7 +29,7 @@ export async function collectStripeFees(): Promise<number> {
       if (saved.error) throw new Error(saved.error.message);
       collected++;
     } catch (cause) {
-      console.error(`The Stripe fee for payment ${id} is still unknown:`, cause);
+      reportProblem("A Stripe fee is still unknown", cause, id);
     }
   }
   return collected;

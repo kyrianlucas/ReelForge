@@ -5,6 +5,7 @@ import { buildInput, type FinishedJob } from "@/lib/fal/payloads";
 import { cancelJob, checkJob, sendJob } from "@/lib/fal/queue";
 import { download, prepareFile, UnusableFile, type PreparedFile } from "@/lib/media";
 import { checkPictures, logBlocked, reviewPrompt } from "@/lib/moderation";
+import { reportProblem } from "@/lib/report";
 import { linkTo, saveFiles } from "@/lib/storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -121,12 +122,12 @@ async function send(id: string): Promise<"sent" | "refused"> {
   if (sent.outcome === "accepted") {
     await callDatabase("mark_generation_sent", { p_id: id, p_request_id: sent.requestId });
   } else if (sent.outcome === "refused") {
-    console.error(`Generation ${id} was refused:`, sent.detail);
+    reportProblem("fal refused a generation", sent.detail, id);
     await fail(id, "rejected", sent.detail);
     return "refused";
   } else {
     // It may be running. Its webhook will tell us, or the stuck-job check will.
-    console.error(`Generation ${id} got no clear answer:`, sent.detail);
+    reportProblem("fal gave no clear answer", sent.detail, id);
   }
   return "sent";
 }
@@ -208,7 +209,7 @@ export async function settleStuckJobs(): Promise<Record<string, string>> {
         return [job.id, await settleStuckJob(job)];
       } catch (error) {
         // Leave it for the next round. The database's own safety net is the last resort.
-        console.error(`Stuck generation ${job.id} could not be checked:`, error);
+        reportProblem("A stuck generation could not be checked", error, job.id);
         return [job.id, "try_again"];
       }
     }),

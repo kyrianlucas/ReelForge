@@ -2,6 +2,7 @@
 
 import { useActionState, type ReactNode } from "react";
 import type { FormState } from "@/lib/validation";
+import { HumanCheck } from "./human-check";
 
 type Action = (previous: FormState, formData: FormData) => Promise<FormState>;
 
@@ -13,6 +14,7 @@ type FieldProps = {
   hint?: string;
   defaultValue?: string;
   maxLength?: number;
+  inputMode?: "numeric";
 };
 
 type FormProps = {
@@ -22,11 +24,15 @@ type FormProps = {
   pending: string;
   fields?: FieldProps[];
   hidden?: Record<string, string>;
+  /** A box that must be ticked. */
+  agree?: { name: string; label: ReactNode };
+  /** Cloudflare's site key, for forms that robots would abuse. */
+  robotCheck?: string;
   children?: ReactNode;
 };
 
 /** One form for the whole app: labels, errors and the waiting state always work the same way. */
-export function Form({ action, submit, pending, fields = [], hidden = {}, children }: FormProps) {
+export function Form({ action, submit, pending, fields = [], hidden = {}, agree, robotCheck, children }: FormProps) {
   const [state, formAction, isPending] = useActionState(action, {});
 
   return (
@@ -42,6 +48,27 @@ export function Form({ action, submit, pending, fields = [], hidden = {}, childr
           error={state.fieldErrors?.[field.name]}
         />
       ))}
+      {agree && (
+        <div>
+          <label className="flex items-start gap-3 leading-snug">
+            <input
+              type="checkbox"
+              name={agree.name}
+              defaultChecked={state.values?.[agree.name] === "on"}
+              aria-invalid={state.fieldErrors?.[agree.name] ? true : undefined}
+              aria-describedby={state.fieldErrors?.[agree.name] ? `${agree.name}-note` : undefined}
+              className="mt-0.5 size-5 shrink-0 accent-tungsten"
+            />
+            <span>{agree.label}</span>
+          </label>
+          {state.fieldErrors?.[agree.name] && (
+            <p id={`${agree.name}-note`} className="mt-2 text-[0.95rem] leading-snug text-alert">
+              {state.fieldErrors[agree.name]}
+            </p>
+          )}
+        </div>
+      )}
+      {robotCheck && <HumanCheck siteKey={robotCheck} />}
       <div aria-live="polite" className="leading-snug empty:hidden">
         {state.error && <p className="text-alert">{state.error}</p>}
         {state.notice && <p>{state.notice}</p>}

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { readResult } from "@/lib/fal/payloads";
 import { isSignedByFal } from "@/lib/fal/signature";
 import { applyReport, findJobForWebhook, type FalReport } from "@/lib/generation-flow";
+import { reportProblem } from "@/lib/report";
 
 export const maxDuration = 60;
 
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
         : readResult(job.kind, payload);
     return Response.json({ result: await applyReport(job, { requestId, result }) });
   } catch (error) {
-    console.error("fal webhook failed:", error);
+    reportProblem("A fal webhook failed", error);
     return Response.json({ error: "Not processed, please retry" }, { status: 500 });
   }
 }

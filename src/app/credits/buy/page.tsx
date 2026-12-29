@@ -5,6 +5,7 @@ import { Form } from "@/components/form";
 import { LocalDate } from "@/components/local-date";
 import { StudioHeader } from "@/components/studio-header";
 import { requireUser } from "@/lib/auth";
+import { REFUND_DAYS } from "@/lib/business";
 import { formatCredits } from "@/lib/credits";
 import { formatPrice, packs } from "@/lib/packs";
 import { getMyStatus, hasPaidBefore } from "@/lib/status";
@@ -71,7 +72,12 @@ export default async function BuyCreditsPage() {
           <Link href="/credits" className="text-link">
             your balance
           </Link>{" "}
-          once Stripe confirms the payment, usually within seconds.
+          once Stripe confirms the payment, usually within seconds. Unused credits can be refunded within {REFUND_DAYS} days:
+          see the{" "}
+          <Link href="/refunds" className="text-link">
+            Refund Policy
+          </Link>
+          .
         </p>
       </main>
     </>

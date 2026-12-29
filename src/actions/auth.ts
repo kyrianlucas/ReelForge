@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { LEGAL_VERSION } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 import {
   confirmSchema,
@@ -18,6 +19,9 @@ import {
 // Remembers who is waiting to verify, without putting an email address in a URL.
 const PENDING_EMAIL = "rf_pending_email";
 
+/** Proof from Cloudflare that a person sent this form. Supabase checks it. */
+const captcha = (formData: FormData) => ({ captchaToken: String(formData.get("cf-turnstile-response") ?? "") || undefined });
+
 async function rememberPendingEmail(email: string) {
   (await cookies()).set(PENDING_EMAIL, email, {
     httpOnly: true,
@@ -29,12 +33,18 @@ async function rememberPendingEmail(email: string) {
 }
 
 export async function signUp(_previous: FormState, formData: FormData): Promise<FormState> {
-  const values = { email: String(formData.get("email") ?? "") };
+  const values = { email: String(formData.get("email") ?? ""), terms: String(formData.get("terms") ?? "") };
   const parsed = signUpSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: toFieldErrors(parsed.error), values };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signUp(parsed.data);
+  const { email, password } = parsed.data;
+  const { error } = await supabase.auth.signUp({
+    email,
+    password,
+    // The database keeps which version of the terms was accepted.
+    options: { ...captcha(formData), data: { terms_version: LEGAL_VERSION } },
+  });
   // If the email already has an account we still show the same page, so nobody
   // can use this form to find out who is a customer.
   if (error && error.code !== "user_already_exists") {
@@ -50,7 +60,7 @@ export async function logIn(_previous: FormState, formData: FormData): Promise<F
   if (!parsed.success) return { fieldErrors: toFieldErrors(parsed.error), values };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { error } = await supabase.auth.signInWithPassword({ ...parsed.data, options: captcha(formData) });
   if (error?.code === "email_not_confirmed") {
     await rememberPendingEmail(parsed.data.email);
     redirect("/verify-email");
@@ -59,12 +69,12 @@ export async function logIn(_previous: FormState, formData: FormData): Promise<F
   redirect("/studio");
 }
 
-export async function resendVerification(): Promise<FormState> {
+export async function resendVerification(_previous: FormState, formData: FormData): Promise<FormState> {
   const email = (await cookies()).get(PENDING_EMAIL)?.value;
   if (!email) return { error: "Log in again and we'll send you a new link." };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.resend({ type: "signup", email });
+  const { error } = await supabase.auth.resend({ type: "signup", email, options: captcha(formData) });
   if (error) return { error: authErrorMessage(error.code) };
   return { notice: "Sent. Check your inbox and spam folder." };
 }
@@ -75,7 +85,7 @@ export async function requestPasswordReset(_previous: FormState, formData: FormD
   if (!parsed.success) return { fieldErrors: toFieldErrors(parsed.error), values };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email);
+  const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, captcha(formData));
   if (error) return { error: authErrorMessage(error.code), values };
   return { notice: "If that email has an account, a reset link is on its way.", values };
 }

@@ -6,6 +6,7 @@ import { sendAlerts } from "@/lib/alerts";
 import { requireUser } from "@/lib/auth";
 import { blockedMessages } from "@/lib/content-filter";
 import { requestGeneration, type StartAnswer } from "@/lib/generation-flow";
+import { reportProblem } from "@/lib/report";
 import { generationSchema, type FormState } from "@/lib/validation";
 
 const answers: Record<StartAnswer, FormState> = {
@@ -39,12 +40,12 @@ export async function generate(_previous: FormState, formData: FormData): Promis
     });
     if (blocked || answer === "paused") {
       // There may be news for the owner. If this fails, the timer sends it.
-      after(() => sendAlerts().catch((error) => console.error("Alerts were not sent:", error)));
+      after(() => sendAlerts().catch((error) => reportProblem("Alerts were not sent", error)));
     }
     if (blocked) return { error: `${blockedMessages[blocked]} Nothing was sent and no credits were used.` };
     return answers[answer];
   } catch (error) {
-    console.error("Generation could not start:", error);
+    reportProblem("Generation could not start", error);
     return { error: "Something went wrong on our side. If credits were held, they return to you automatically." };
   } finally {
     revalidatePath("/studio");

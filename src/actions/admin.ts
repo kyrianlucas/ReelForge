@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { callAdmin, requireAdmin } from "@/lib/admin";
+import { reportProblem } from "@/lib/report";
+import { removeFiles } from "@/lib/storage";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { toFieldErrors, type FormState } from "@/lib/validation";
 
 const pauseSchema = z.object({ paused: z.enum(["true", "false"]) });
@@ -19,6 +22,7 @@ const accountSchema = z.object({
   reason: z.string().trim().min(1, "Write a short reason.").max(300, "Use 300 characters or fewer."),
 });
 const refundSchema = z.object({ takeId: z.uuid() });
+const deleteSchema = z.object({ userId: z.uuid() });
 
 /** Every admin action: check who is asking, check the input, do it, then show fresh numbers. */
 async function run<Schema extends z.ZodObject>(
@@ -35,8 +39,8 @@ async function run<Schema extends z.ZodObject>(
     revalidatePath("/admin", "layout");
     return state;
   } catch (error) {
-    console.error("Admin action failed:", error);
-    return { error: "That didn't work, and nothing was changed.", values: input };
+    reportProblem("An admin action failed", error);
+    return { error: "That didn't work. Check what this page shows now, then try again.", values: input };
   }
 }
 
@@ -71,6 +75,22 @@ export async function refundTake(_previous: FormState, formData: FormData) {
   return run(refundSchema, formData, async ({ takeId }, adminId) => {
     const answer = await callAdmin<string>("admin_refund_take", adminId, { p_generation_id: takeId });
     return answer === "not_charged" ? { error: "This take was never charged." } : {};
+  });
+}
+
+/** For people who ask us to delete their account. Payment records stay, without a name. */
+export async function deleteAccount(_previous: FormState, formData: FormData) {
+  return run(deleteSchema, formData, async ({ userId }, adminId) => {
+    const { answer, paths } = await callAdmin<{ answer: string; paths: string[] }>("admin_delete_account", adminId, {
+      p_user_id: userId,
+    });
+    if (answer === "is_admin") return { error: "An admin account can't be deleted here." };
+    if (answer === "still_running") return { error: "A take is still running. Try again when it has finished." };
+    await removeFiles(paths);
+    // "true" keeps an empty shell that payments can point to. The email address is scrambled.
+    const { error } = await createAdminClient().auth.admin.deleteUser(userId, true);
+    if (error) throw new Error(`Could not remove the login: ${error.message}`);
+    return { notice: "Account deleted." };
   });
 }
 

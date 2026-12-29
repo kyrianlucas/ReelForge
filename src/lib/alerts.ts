@@ -1,6 +1,7 @@
 import "server-only";
 import { createTransport } from "nodemailer";
 import { alertsEnv } from "@/lib/env";
+import { reportProblem } from "@/lib/report";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 type Alert = { id: number; subject: string; body: string };
@@ -26,7 +27,7 @@ export async function sendAlerts(): Promise<number> {
       if (marked.error) throw new Error(marked.error.message);
       sent++;
     } catch (cause) {
-      console.error(`Alert ${id} was not sent:`, cause);
+      reportProblem("An alert was not sent", cause, String(id));
     }
   }
   return sent;

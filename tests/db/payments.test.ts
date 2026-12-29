@@ -14,11 +14,11 @@ const users: string[] = [];
 const intents: string[] = [];
 const now = () => Math.floor(Date.now() / 1000);
 
-type SendOptions = { created?: number; secret?: string; signedAt?: number; changeBody?: (body: string) => string };
+type SendOptions = { created?: number; secret?: string; signedAt?: number; livemode?: boolean; changeBody?: (body: string) => string };
 
 async function send(type: string, object: object, options: SendOptions = {}) {
-  const { created = now(), secret = SECRET, signedAt = now(), changeBody = (body) => body } = options;
-  const payload = JSON.stringify({ id: `evt_${randomUUID()}`, object: "event", type, created, data: { object } });
+  const { created = now(), secret = SECRET, signedAt = now(), livemode = false, changeBody = (body) => body } = options;
+  const payload = JSON.stringify({ id: `evt_${randomUUID()}`, object: "event", type, created, livemode, data: { object } });
   const signature = Stripe.webhooks.generateTestHeaderString({ payload, secret, timestamp: signedAt });
   const response = await POST(
     new Request("http://localhost/api/webhooks/stripe", {
@@ -76,6 +76,7 @@ const accountStatus = async (user: string) =>
   (await pool.query("select status from public.profiles where id = $1", [user])).rows[0].status;
 
 beforeAll(() => {
+  vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_example");
   vi.stubEnv("STRIPE_WEBHOOK_SECRET", SECRET);
 });
 beforeEach(() => {
@@ -106,6 +107,16 @@ describe("fake messages", () => {
 });
 
 describe("a payment", () => {
+  it("never mixes test and live money, in either direction", async () => {
+    const { user, session } = await checkout();
+    expect((await pay(session, { livemode: true })).status).toBe(500);
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_example");
+    expect((await pay(session)).status).toBe(500);
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_example");
+    expect(await balance(user)).toBe(0);
+    expect((await pay(session)).result).toBe("paid");
+  });
+
   it("adds nothing until Stripe confirms it, then exactly the pack's credits", async () => {
     const { user, session } = await checkout();
     expect(await balance(user)).toBe(0);

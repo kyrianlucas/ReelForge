@@ -5,6 +5,7 @@ import Stripe from "stripe";
 import { requireUser } from "@/lib/auth";
 import { checkoutEnv } from "@/lib/env";
 import { findPack, type Pack } from "@/lib/packs";
+import { reportProblem } from "@/lib/report";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { FormState } from "@/lib/validation";
 
@@ -35,7 +36,7 @@ export async function buyPack(_previous: FormState, formData: FormData): Promise
     paymentId = data.payment_id;
     checkoutUrl = await createCheckout(paymentId, new Date(data.payment_created_at), pack, user.email);
   } catch (error) {
-    console.error("Checkout could not start:", error);
+    reportProblem("Checkout could not start", error);
     if (paymentId) await database.rpc("abandon_payment", { p_payment_id: paymentId });
     return { error: "Checkout didn't open. You haven't been charged. Try again in a moment." };
   }

@@ -18,16 +18,62 @@ const adminSchema = z.object({
 
 const addressWithoutSlash = z.url("is missing").refine((url) => !url.endsWith("/"), "must not end with a slash");
 
-const checkoutSchema = z.object({
-  SITE_URL: addressWithoutSlash,
-  STRIPE_SECRET_KEY: z
-    .string("is missing")
-    // A seat belt: until the launch phase, real cards can't be charged by mistake.
-    .regex(/^(sk|rk)_test_/, 'must be a TEST key, starting with "sk_test_"'),
-});
+const stripeKey = z
+  .string("is missing")
+  .regex(/^(sk|rk)_(test|live)_/, 'must be a Stripe secret key, starting with "sk_test_" or "sk_live_"');
+
+/** True when real cards are charged. */
+export const isLiveKey = (key: string) => /^(sk|rk)_live_/.test(key);
+
+const REAL_FAL = "https://queue.fal.run";
+
+// What must be ready before the first real card is charged.
+const neededForLive = [
+  "BUSINESS_NAME",
+  "BUSINESS_ADDRESS",
+  "BUSINESS_PROVINCE",
+  "SUPPORT_EMAIL",
+  "TURNSTILE_SITE_KEY",
+  "SMTP_URL",
+  "OWNER_EMAIL",
+  "CRON_SECRET",
+] as const;
+const optional = z.string().optional();
+
+const checkoutSchema = z
+  .object({
+    SITE_URL: addressWithoutSlash,
+    STRIPE_SECRET_KEY: stripeKey,
+    LIVE_PAYMENTS: optional,
+    FAL_QUEUE_URL: optional,
+    BUSINESS_NAME: optional,
+    BUSINESS_ADDRESS: optional,
+    BUSINESS_PROVINCE: optional,
+    SUPPORT_EMAIL: optional,
+    TURNSTILE_SITE_KEY: optional,
+    SMTP_URL: optional,
+    OWNER_EMAIL: optional,
+    CRON_SECRET: optional,
+  })
+  .superRefine((env, context) => {
+    const problem = (name: string, message: string) => context.addIssue({ code: "custom", path: [name], message });
+    if (!isLiveKey(env.STRIPE_SECRET_KEY)) {
+      // Otherwise anyone could "pay" with Stripe's public test card and spend our real fal money.
+      if (env.FAL_QUEUE_URL === REAL_FAL) problem("STRIPE_SECRET_KEY", "test payments can't be used with the real fal");
+      return;
+    }
+    // Seat belts: real cards are charged only when every part is real, and only on purpose.
+    if (env.LIVE_PAYMENTS !== "yes") problem("LIVE_PAYMENTS", 'must be "yes" to use a live Stripe key');
+    if (!env.SITE_URL.startsWith("https://")) problem("SITE_URL", "must start with https:// for live payments");
+    if (env.FAL_QUEUE_URL !== REAL_FAL) problem("FAL_QUEUE_URL", "must be the real fal for live payments");
+    for (const name of neededForLive) if (!env[name]?.trim()) problem(name, "is needed for live payments");
+    // Cloudflare's public test keys let every robot through.
+    if (/^[123]x0{10}/.test(env.TURNSTILE_SITE_KEY ?? "")) problem("TURNSTILE_SITE_KEY", "must not be a test key");
+  });
 
 const webhookSchema = z.object({
   STRIPE_WEBHOOK_SECRET: z.string("is missing").startsWith("whsec_", 'must start with "whsec_"'),
+  STRIPE_SECRET_KEY: stripeKey,
 });
 
 // Each service is either the real one or a pretend one on this computer. Nothing
@@ -45,7 +91,7 @@ const falSchema = moderationSchema
   .extend({
     SITE_URL: addressWithoutSlash,
     FAL_KEY: z.string("is missing").min(1, "is missing"),
-    FAL_QUEUE_URL: realOrPretend("https://queue.fal.run"),
+    FAL_QUEUE_URL: realOrPretend(REAL_FAL),
     FAL_JWKS_URL: realOrPretend("https://rest.fal.ai/.well-known/jwks.json"),
   })
   // A seat belt: the real fal never runs with a pretend content check or pretend signatures.

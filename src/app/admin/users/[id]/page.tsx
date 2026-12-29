@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { refundTake, setAccount } from "@/actions/admin";
-import { AdminHeader, FlagReason, Row, Section, StatusLabel } from "@/components/admin";
+import { deleteAccount, refundTake, setAccount } from "@/actions/admin";
+import { AdminHeader, FlagReason, Row, Section, showEmail, StatusLabel } from "@/components/admin";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Form } from "@/components/form";
 import { LocalDate } from "@/components/local-date";
@@ -19,12 +19,13 @@ export default async function AdminUserPage({ params }: PageProps<"/admin/users/
   const user = id && (await callAdmin<AdminUser | null>("admin_user", admin.id, { p_user_id: id }));
   if (!user) notFound();
   const isSuspended = user.status === "suspended";
+  const isDeleted = !user.email.includes("@");
 
   return (
     <>
       <AdminHeader />
       <main className="mx-auto max-w-[1240px] px-5 py-12 sm:px-10 sm:py-16">
-        <h1 className="text-[clamp(1.5rem,4vw,2.4rem)] leading-tight font-semibold break-all">{user.email}</h1>
+        <h1 className="text-[clamp(1.5rem,4vw,2.4rem)] leading-tight font-semibold break-all">{showEmail(user.email)}</h1>
         <p className="mt-3 text-dim">
           <StatusLabel status={user.status} />, joined <LocalDate iso={user.joined} />
         </p>
@@ -69,7 +70,7 @@ export default async function AdminUserPage({ params }: PageProps<"/admin/users/
           </Section>
 
           <div className="flex min-w-0 flex-col gap-12">
-            {!user.isAdmin && (
+            {!user.isAdmin && !isDeleted && (
               <section className="flex flex-col gap-6 rounded-[10px] bg-seat p-6">
                 <div>
                   <h2 className="text-[1.35rem] font-semibold">
@@ -100,6 +101,21 @@ export default async function AdminUserPage({ params }: PageProps<"/admin/users/
                     />
                   </div>
                 )}
+              </section>
+            )}
+            {!user.isAdmin && !isDeleted && (
+              <section>
+                <h2 className="text-[1.35rem] font-semibold">Delete this account</h2>
+                <p className="mt-2 mb-4 leading-relaxed text-dim">
+                  Only when its owner asks for it. Their login, name, prompts and files are removed for good. Payments and
+                  credits stay in your books. Refund unused credits in Stripe first.
+                </p>
+                <ConfirmButton
+                  action={deleteAccount}
+                  label="Delete account"
+                  confirm="Yes, delete it for good"
+                  hidden={{ userId: user.id }}
+                />
               </section>
             )}
             <Section title="Status history" empty="Never flagged or suspended.">

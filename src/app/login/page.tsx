@@ -16,7 +16,7 @@ export default async function LogInPage() {
       <Form
         action={logIn}
         submit="Log in"
-        pending="Logging in…"
+        pending="Logging in…" robotCheck={process.env.TURNSTILE_SITE_KEY}
         fields={[
           { name: "email", label: "Email", type: "email", autoComplete: "email" },
           { name: "password", label: "Password", type: "password", autoComplete: "current-password" },

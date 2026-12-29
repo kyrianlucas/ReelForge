@@ -298,6 +298,36 @@
     text-decoration-color: var(--color-tungsten);
   }
 
+  /* ---- Long reading: terms, privacy, refunds ---- */
+  .prose-legal {
+    line-height: 1.7;
+  }
+  .prose-legal section {
+    scroll-margin-top: 32px;
+  }
+  .prose-legal section + section {
+    margin-top: 48px;
+  }
+  .prose-legal h2 {
+    margin-bottom: 14px;
+    font-size: 1.35rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .prose-legal :is(p, ul) + :is(p, ul) {
+    margin-top: 14px;
+  }
+  .prose-legal ul {
+    padding-left: 20px;
+    list-style: disc;
+  }
+  .prose-legal li::marker {
+    color: var(--color-edge);
+  }
+  .prose-legal li + li {
+    margin-top: 8px;
+  }
+
   /* ---- Film strip ---- */
   .film {
     position: relative;
