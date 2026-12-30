@@ -15,6 +15,7 @@
     "test:unit": "vitest run --project unit",
     "test:db": "vitest run --project db",
     "fal:fake": "node scripts/fake-fal.ts",
+    "fal:collect": "node --env-file=.env scripts/collect-takes.ts",
     "jobs:run": "node --env-file=.env scripts/run-jobs.ts",
     "db:start": "supabase start && docker restart supabase_auth_reelforge",
     "db:stop": "supabase stop",

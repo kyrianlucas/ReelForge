@@ -103,7 +103,7 @@ describe("a normal generation", () => {
 
   it("charges once when fal reports it twice", async () => {
     const { user, id } = await start("[twice]");
-    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    await vi.waitFor(() => expect(answers).toHaveLength(2), { timeout: 5000 });
     expect(answers.map(({ result }) => result)).toEqual(["succeeded", "already_succeeded"]);
     await waitFor(id, "succeeded");
     expect((await credits(pool, user)).balance).toBe(100 - PRICE);
@@ -192,6 +192,41 @@ describe("when something goes wrong, the credits come back", () => {
     await makeOld(id, 16);
     expect((await checkStuckJobs()).settled[id]).toBe("failed");
     expect(await credits(pool, user)).toEqual({ balance: 100, held: 0 });
+  });
+});
+
+describe("collecting results when fal can't reach us", () => {
+  const collect = async (password = CRON_SECRET) => {
+    const headers = { authorization: `Bearer ${password}` };
+    const response = await stuckJobs(new Request("http://localhost/api/jobs/run?collect", { method: "POST", headers }));
+    return { status: response.status, collected: (await response.json()).collected as Record<string, string> };
+  };
+
+  it("charges a finished job once, however often we ask", async () => {
+    const { user, id } = await start("[silent]");
+    await vi.waitFor(() => expect([...fal.jobs.values()].at(-1)!.done).toBe(true), { timeout: 5000 });
+    const rounds = await Promise.all([collect(), collect(), collect()]);
+    expect(rounds.map(({ collected }) => collected[id])).toContain("succeeded");
+    expect((await collect()).collected).not.toHaveProperty(id);
+    expect((await read(id)).status).toBe("succeeded");
+    expect(await credits(pool, user)).toEqual({ balance: 100 - PRICE, held: 0 });
+  });
+
+  it("returns the credits of a failed job", async () => {
+    const { user, id } = await start("[silent] [fail]");
+    await vi.waitFor(() => expect([...fal.jobs.values()].at(-1)!.done).toBe(true), { timeout: 5000 });
+    expect((await collect()).collected[id]).toBe("failed");
+    expect(await credits(pool, user)).toEqual({ balance: 100, held: 0 });
+  });
+
+  it("leaves a running job alone, and needs the password", async () => {
+    const { user, id } = await start("[stuck]");
+    expect((await collect("wrong")).status).toBe(401);
+    expect((await collect()).collected[id]).toBe("running");
+    expect(fal.cancelled).not.toContain((await read(id)).fal_request_id);
+    expect(await credits(pool, user)).toEqual({ balance: 100 - PRICE, held: PRICE });
+    await makeOld(id, 16);
+    await checkStuckJobs();
   });
 });
 

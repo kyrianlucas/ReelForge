@@ -77,6 +77,7 @@ flowchart LR
 **Why the rules live in the database.** Every limit and every credit movement happens inside one Postgres function that first locks the user's account. Two requests at the same moment take turns, so nobody can spend credits twice, whatever the web server does.
 
 **Built with** Next.js (App Router), TypeScript, Tailwind CSS, Supabase, Stripe, fal.ai, Vitest and GitHub Actions.
+
 ## Run it on your computer
 
 You need Node.js 24 or newer, and Docker Desktop running.
@@ -178,6 +179,23 @@ The pretend fal.ai costs nothing and fails on command. Put one of these in a pro
 
 Settle stuck jobs and send waiting alerts by hand with `npm run jobs:run`.
 
+### Try the real fal.ai on your computer
+
+This spends real money. Keep the prepaid balance small and auto top-up off.
+
+1. In `.env`, set `FAL_KEY` and `OPENAI_API_KEY` to your real keys, and use these addresses:
+
+   ```
+   FAL_QUEUE_URL=https://queue.fal.run
+   FAL_JWKS_URL=https://rest.fal.ai/.well-known/jwks.json
+   MODERATION_URL=https://api.openai.com/v1/moderations
+   ```
+
+2. Restart the app.
+3. Run `npm run fal:collect` in its own terminal and keep it open while you create. fal can't send results to `localhost`, so this asks for them every five seconds.
+
+To go back to the free one, set the values from `.env.example` again.
+
 ## Creative tools
 
 - **Animate a picture:** from an upload, or from an image in the gallery. fal gets a private link to it that works for an hour. The price is the same as without a picture, and the video follows the picture's shape.
@@ -257,7 +275,7 @@ select id from auth.users where email = 'you@example.com';
 | `src/actions` | Server code that runs when a form is sent |
 | `src/lib` | Shared logic: login checks, validation, database client |
 | `src/components` | Reusable pieces of the interface |
-| `scripts` | The pretend fal.ai, and a way to run background work by hand |
+| `scripts` | The pretend fal.ai, the collector for the real one, and a way to run background work by hand |
 | `supabase/migrations` | The database, as a series of changes |
 | `tests` | Automated tests |
 

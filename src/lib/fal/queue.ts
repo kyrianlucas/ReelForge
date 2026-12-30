@@ -20,10 +20,11 @@ type FalJob = { fal_endpoint: string; fal_request_id: string; kind: "image" | "v
  * This is the one call that doesn't use fal's client: that client resends by
  * itself when a connection drops, and every resend could be a second paid job.
  */
-export async function sendJob(endpoint: string, input: object, webhookUrl: string): Promise<SendResult> {
+export async function sendJob(endpoint: string, input: object, webhookUrl: string | null): Promise<SendResult> {
   const { FAL_KEY, FAL_QUEUE_URL } = falEnv();
   try {
-    const response = await fetch(`${FAL_QUEUE_URL}/${endpoint}?${new URLSearchParams({ fal_webhook: webhookUrl })}`, {
+    const query = webhookUrl ? `?${new URLSearchParams({ fal_webhook: webhookUrl })}` : "";
+    const response = await fetch(`${FAL_QUEUE_URL}/${endpoint}${query}`, {
       method: "POST",
       headers: {
         Authorization: `Key ${FAL_KEY}`,

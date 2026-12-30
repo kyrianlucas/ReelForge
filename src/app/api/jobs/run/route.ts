@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { sendAlerts } from "@/lib/alerts";
 import { jobsEnv } from "@/lib/env";
-import { settleStuckJobs } from "@/lib/generation-flow";
+import { collectFinishedJobs, settleStuckJobs } from "@/lib/generation-flow";
 import { reportProblem } from "@/lib/report";
 import { deleteOldFiles } from "@/lib/storage";
 import { collectStripeFees } from "@/lib/stripe-fees";
@@ -16,6 +16,11 @@ export async function POST(request: Request) {
   // Compares in constant time, so response speed gives no hints about the password.
   if (!timingSafeEqual(hash(given), hash(`Bearer ${jobsEnv().CRON_SECRET}`))) {
     return Response.json({ error: "Not allowed" }, { status: 401 });
+  }
+
+  // Used on a developer's computer, by "npm run fal:collect".
+  if (new URL(request.url).searchParams.has("collect")) {
+    return Response.json({ collected: await collectFinishedJobs() });
   }
 
   // Side by side, so a problem with email never delays returning credits.

@@ -79,6 +79,10 @@ const webhookSchema = z.object({
 // Each service is either the real one or a pretend one on this computer. Nothing
 // else, so a typo can't send our keys or prompts to a stranger.
 const isPretend = (url: string) => new URL(url).hostname === "localhost";
+
+/** The real fal with our site on this computer. fal can't reach us there, so we have to ask it for results. */
+export const isOutOfReach = (env: { SITE_URL: string; FAL_QUEUE_URL: string }) =>
+  isPretend(env.SITE_URL) && !isPretend(env.FAL_QUEUE_URL);
 const realOrPretend = (real: string) =>
   z.url("is missing").refine((url) => url === real || isPretend(url), `must be ${real}, or a pretend one on localhost`);
 

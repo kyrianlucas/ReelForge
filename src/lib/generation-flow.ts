@@ -1,12 +1,13 @@
 import "server-only";
 import { falEnv } from "@/lib/env";
+import { isOutOfReach } from "@/lib/env-schema";
 import type { Category } from "@/lib/content-filter";
 import { buildInput, type FinishedJob } from "@/lib/fal/payloads";
 import { cancelJob, checkJob, sendJob } from "@/lib/fal/queue";
 import { download, prepareFile, UnusableFile, type PreparedFile } from "@/lib/media";
 import { checkPictures, logBlocked, reviewPrompt } from "@/lib/moderation";
 import { reportProblem } from "@/lib/report";
-import { linkTo, saveFiles } from "@/lib/storage";
+import { downloadFile, linkTo, saveFiles } from "@/lib/storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type NewGeneration = {
@@ -110,14 +111,19 @@ async function send(id: string): Promise<"sent" | "refused"> {
     }>();
   if (error) throw new Error(`Could not read generation ${id}: ${error.message}`);
 
-  const webhook = new URLSearchParams({ generation: id, token: take.webhook_token });
+  const settings = falEnv();
+  const outOfReach = isOutOfReach(settings);
+  const webhook = `${settings.SITE_URL}/api/webhooks/fal?${new URLSearchParams({ generation: id, token: take.webhook_token })}`;
+  // fal can't open a link to this computer, so there the picture itself travels along.
+  const showPicture = async (path: string) =>
+    outOfReach ? `data:image/jpeg;base64,${(await downloadFile(path)).toString("base64")}` : linkTo(path);
   const input = buildInput(take.model_id, {
     prompt: take.prompt,
     seconds: take.seconds,
     aspectRatio: take.aspect_ratio,
-    pictureUrl: take.uploads ? await linkTo(take.uploads.path) : undefined,
+    pictureUrl: take.uploads ? await showPicture(take.uploads.path) : undefined,
   });
-  const sent = await sendJob(take.fal_endpoint, input, `${falEnv().SITE_URL}/api/webhooks/fal?${webhook}`);
+  const sent = await sendJob(take.fal_endpoint, input, outOfReach ? null : webhook);
 
   if (sent.outcome === "accepted") {
     await callDatabase("mark_generation_sent", { p_id: id, p_request_id: sent.requestId });
@@ -198,6 +204,35 @@ export async function applyReport(job: OpenJob, { requestId, result }: FalReport
   const final = result ?? (await checkJob({ ...job, fal_request_id: requestId }));
   if (final.state === "running") throw new Error(`fal reported ${requestId} as done, but it is still running`);
   return settle(job, final);
+}
+
+/**
+ * Asks fal about every open job and settles the finished ones. Only needed when fal's
+ * webhooks can't reach us. Unlike the stuck-job check, it leaves running jobs alone.
+ */
+export async function collectFinishedJobs(): Promise<Record<string, string>> {
+  const { data, error } = await createAdminClient()
+    .from("generations")
+    .select("id, fal_request_id, fal_endpoint, models(kind)")
+    .in("status", ["queued", "running"])
+    .not("fal_request_id", "is", null)
+    .order("created_at")
+    .limit(10)
+    .overrideTypes<{ id: string; fal_request_id: string; fal_endpoint: string; models: Pick<OpenJob, "kind"> }[], { merge: false }>();
+  if (error) throw new Error(`Could not read open generations: ${error.message}`);
+  const answers = await Promise.all(
+    data.map(async ({ models, ...rest }) => {
+      const job = { ...rest, kind: models.kind };
+      try {
+        const result = await checkJob(job);
+        return [job.id, result.state === "running" ? "running" : await settle(job, result)];
+      } catch (error) {
+        reportProblem("A finished generation could not be collected", error, job.id);
+        return [job.id, "try_again"];
+      }
+    }),
+  );
+  return Object.fromEntries(answers);
 }
 
 /** Finds jobs that have waited too long and settles each one. */

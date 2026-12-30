@@ -123,6 +123,34 @@ describe("a video from a picture", () => {
     expect(await credits(pool, user)).toEqual({ balance: 200 - setup.expectedCredits, held: 0 });
   });
 
+  it("goes along with the job when the real fal can't reach this computer, and no webhook is asked for", async () => {
+    const user = await userWith(200);
+    const { id: uploadId } = await addPicture(user, await picture());
+    const realFetch = globalThis.fetch;
+    const sent: { url: string; input: Record<string, string> }[] = [];
+    vi.stubEnv("FAL_QUEUE_URL", "https://queue.fal.run");
+    vi.stubEnv("FAL_JWKS_URL", "https://rest.fal.ai/.well-known/jwks.json");
+    vi.stubEnv("MODERATION_URL", "https://api.openai.com/v1/moderations");
+    vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) => {
+      const address = url instanceof Request ? url.url : String(url);
+      if (!address.startsWith("https://queue.fal.run/")) return realFetch(url, init);
+      sent.push({ url: address, input: JSON.parse(String(init!.body)) });
+      return Response.json({ request_id: randomUUID() });
+    });
+    try {
+      expect(await startGeneration(newJob(user, seedance, { aspectRatio: "auto", uploadId }))).toBe("started");
+    } finally {
+      vi.stubGlobal("fetch", realFetch);
+      vi.stubEnv("FAL_QUEUE_URL", fal.url);
+      vi.stubEnv("FAL_JWKS_URL", `${fal.url}/.well-known/jwks.json`);
+      vi.stubEnv("MODERATION_URL", `${fal.url}/v1/moderations`);
+    }
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://queue.fal.run/fal-ai/bytedance/seedance/v1/pro/fast/image-to-video");
+    const image = Buffer.from(sent[0]!.input.image_url!.replace("data:image/jpeg;base64,", ""), "base64");
+    expect((await sharp(image).metadata()).format).toBe("jpeg");
+  });
+
   it("only starts from the user's own, checked and fresh picture", async () => {
     await inRollback(async (db) => {
       const [ada, bob] = [await userWith(500, db), await userWith(500, db)];
